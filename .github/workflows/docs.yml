@@ -1,0 +1,33 @@
+name: docs
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install docs dependencies
+        run: pip install -r requirements-docs.txt
+
+      - name: Install d2
+        run: |
+          curl -fsSL -o d2.tar.gz \
+            https://github.com/terrastruct/d2/releases/download/v0.12.0/d2-v0.12.0-linux-amd64.tar.gz
+          tar xzf d2.tar.gz
+          sudo install d2-v0.12.0/bin/d2 /usr/local/bin/d2
+          d2 --version
+
+      - name: Deploy to gh-pages
+        run: mkdocs gh-deploy --force

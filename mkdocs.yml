@@ -1,0 +1,49 @@
+site_name: systolic-scale
+site_description: 脉动阵列加速器模拟器 · Ramulator 周期精确 DRAM 后端
+site_url: https://akkaze.github.io/systolic-scale/
+repo_url: https://github.com/akkaze/systolic-scale
+repo_name: akkaze/systolic-scale
+edit_uri: edit/main/docs/
+
+theme:
+  name: material
+  language: zh
+  palette:
+    - scheme: slate
+      primary: teal
+      accent: amber
+      toggle:
+        icon: material/weather-sunny
+        name: 切换为浅色
+    - scheme: default
+      primary: teal
+      accent: amber
+      toggle:
+        icon: material/weather-night
+        name: 切换为深色
+  features:
+    - navigation.sections
+    - navigation.top
+    - content.code.copy
+
+plugins:
+  - d2:
+      layout: elk
+      theme: 5
+      pad: 20
+  - search
+
+markdown_extensions:
+  - admonition
+  - tables
+  - fenced_code
+  - pymdownx.highlight
+  - pymdownx.superfences
+
+nav:
+  - 总览: index.md
+  - 设计: design.md
+  - 数据流与架构模板: dataflows.md
+  - 命令行: cli.md
+  - Rust API: api.md
+  - 结果: results.md

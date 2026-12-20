@@ -1,0 +1,91 @@
+//! A small byte-capacity LRU cache that models the on-chip SRAM buffer.
+
+use std::collections::HashMap;
+
+/// Byte-capacity LRU cache keyed by an arbitrary `u64` tile id.
+pub(crate) struct LruBytes {
+    capacity: u64,
+    used: u64,
+    clock: u64,
+    entries: HashMap<u64, Entry>,
+}
+
+struct Entry {
+    bytes: u64,
+    last_used: u64,
+}
+
+impl LruBytes {
+    pub(crate) fn new(capacity: u64) -> Self {
+        Self {
+            capacity,
+            used: 0,
+            clock: 0,
+            entries: HashMap::new(),
+        }
+    }
+
+    /// Mark `id` as accessed, returning `true` on a hit.
+    ///
+    /// On a miss the tile is inserted (evicting least-recently-used tiles as
+    /// needed). A tile larger than the whole capacity is never cached.
+    pub(crate) fn access(&mut self, id: u64, bytes: u64) -> bool {
+        self.clock += 1;
+        if let Some(e) = self.entries.get_mut(&id) {
+            e.last_used = self.clock;
+            return true;
+        }
+        if bytes > self.capacity {
+            return false;
+        }
+        while self.used + bytes > self.capacity {
+            let victim = self
+                .entries
+                .iter()
+                .min_by_key(|(_, e)| e.last_used)
+                .map(|(k, _)| *k);
+            match victim {
+                Some(k) => {
+                    if let Some(e) = self.entries.remove(&k) {
+                        self.used -= e.bytes;
+                    }
+                }
+                None => break,
+            }
+        }
+        self.entries.insert(
+            id,
+            Entry {
+                bytes,
+                last_used: self.clock,
+            },
+        );
+        self.used += bytes;
+        false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hits_and_evicts() {
+        let mut c = LruBytes::new(10);
+        assert!(!c.access(1, 6));
+        assert!(c.access(1, 6));
+        // 1 (6B) resident; 2 (6B) evicts 1.
+        assert!(!c.access(2, 6));
+        assert!(c.access(2, 6));
+        // 1 is gone again, and inserting it evicts 2.
+        assert!(!c.access(1, 6));
+        assert!(!c.access(2, 6));
+    }
+
+    #[test]
+    fn oversized_is_not_cached() {
+        let mut c = LruBytes::new(4);
+        assert!(!c.access(9, 8));
+        assert!(!c.access(9, 8));
+    }
+}

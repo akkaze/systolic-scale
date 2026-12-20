@@ -1,0 +1,87 @@
+# 设计
+
+## 周期记账
+
+每个输出 tile 的计算时间是解析的（SCALE-Sim 风格），内存时间由 Ramulator 给出。
+
+```d2
+direction: down
+
+tile: 单个输出 tile {
+  style.fill: "#0f172a"
+  style.stroke: "#2dd4bf"
+  style.font-color: "#e2e8f0"
+
+  prologue: 流水填充 {
+    style.fill: "#1e293b"
+    style.stroke: "#38bdf8"
+    style.font-color: "#e2e8f0"
+    note: (m_len-1) + (n_len-1)
+  }
+  steady: K 方向稳态 {
+    style.fill: "#134e4a"
+    style.stroke: "#2dd4bf"
+    style.font-color: "#ccfbf1"
+    note: k_len 周期
+  }
+  prologue -> steady: 进入稳态
+}
+
+mem: 内存侧 (每个周期) {
+  style.fill: "#111827"
+  style.stroke: "#f472b6"
+  style.font-color: "#fce7f3"
+
+  send: send(req) → 队列
+  tick: tick() 推进 1 周期
+  done: take_completions()
+  send -> tick -> done
+}
+```
+
+每个 tile：
+
+```
+compute_cycles = k_len + (m_len - 1) + (n_len - 1)
+```
+
+- 若开启 `double_buffer`，下一个 tile 的请求在当前 tile 计算期间注入，计算与访存重叠。
+- 计算结束后仍有未完成请求时，持续 `tick()` 直到完成，这些周期计入 `stall_cycles`。
+- 队列满导致 `send` 被拒绝时，也会 `tick()` 并计入 stall。
+
+## 片上缓冲
+
+片上缓冲按**字节容量**做 LRU，键为算子 tile：
+
+- `ws`：权重（B）tile 在 `m` 内循环中复用。
+- `is`：激活（A）tile 在 `n` 内循环中复用。
+- `os`：累加器占用容量，A/B 流式读取。
+- `ws-os`：权重 tile 固定在 PE 中（不占缓冲字节），A 流式读取。
+
+## 请求与地址
+
+每个未命中 tile 调用一次 `issue`，按 Ramulator 的事务大小（示例 DDR4 为 64 B）
+拆成若干请求，地址按 tile 顺序分配，保证不同 tile 不重叠。
+
+```d2
+direction: right
+
+miss: tile 未命中 {
+  shape: oval
+  style.fill: "#1e293b"
+  style.stroke: "#fbbf24"
+  style.font-color: "#fbbf24"
+}
+split: 按 tx_bytes 拆分
+queue: send() 入队
+full: 队列满?
+tick: tick()
+wait: 等待完成
+stall: stall_cycles++
+
+miss -> split -> queue -> full
+full -> tick: 是
+tick -> queue: 重试
+full -> wait: 否
+wait -> stall: 未完成
+```

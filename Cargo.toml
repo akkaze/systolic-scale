@@ -1,0 +1,33 @@
+[package]
+name = "systolic-scale"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.75"
+authors = ["akkaze"]
+description = "SCALE-style systolic-array DNN accelerator simulator with a cycle-accurate DRAM backend (Ramulator 2.1)"
+license = "MIT"
+repository = "https://github.com/akkaze/systolic-scale"
+homepage = "https://akkaze.github.io/systolic-scale/"
+documentation = "https://docs.rs/systolic-scale"
+readme = "README.md"
+keywords = ["systolic-array", "simulator", "dram", "accelerator", "scale"]
+categories = ["simulation", "hardware", "science"]
+exclude = ["docs/", "site/", ".github/"]
+
+[lib]
+name = "systolic_scale"
+path = "src/lib.rs"
+
+[[bin]]
+name = "systolic-scale"
+path = "src/main.rs"
+
+[dependencies]
+ramulator = "0.1.1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+clap = { version = "4", features = ["derive"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
