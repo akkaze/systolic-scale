@@ -2,7 +2,7 @@
 
 **English** | [简体中文](README.zh-CN.md)
 
-A SCALE-Sim–style systolic-array accelerator simulator with a **cycle-accurate
+A systolic-array accelerator simulator with a **cycle-accurate
 DRAM backend** powered by [Ramulator 2.1] through its *interactive* interface.
 One call runs the simulation and returns performance — no trace files, no
 external binaries.
@@ -13,10 +13,10 @@ external binaries.
 
 - **Array**: `height x width` MAC array, tile-level timing
   (`k_len + (m_len-1) + (n_len-1)` cycles per output tile).
-- **Dataflows**: `ws`, `os`, `is`, and the hybrid **`as-os`** (activations pinned
-  in the array, partial sums accumulated in place) — the natural mapping for
-  LLM **decode** (GEMV-like, small `M`, large `K`/`N`). `ws-os` is also
-  available for batched decode.
+- **Dataflows**: `ws`, `os`, `is`, and four hybrids: **`as-os`** (activations
+  pinned, partial sums in place — the natural mapping for LLM **decode**),
+  `ws-os` (batched decode), **`rs`** (Eyeriss-style row stationary) and
+  `ws-is` (dual stationary, compute-bound reference).
 - **On-chip buffer**: byte-capacity LRU, per-dataflow residency rules.
 - **Off-chip memory**: every operand tile that misses the buffer is injected
   into Ramulator one request at a time; the memory system is ticked cycle by
@@ -24,8 +24,8 @@ external binaries.
   as stall cycles.
 - **Outputs**: cycles (compute / stall / total), time, DRAM bytes and requests,
   SRAM hit rate, compute utilization, bandwidth utilization, GOPS.
-- **SCALE-Sim `.cfg` compatible**: `--scale-config my.cfg` reuses an existing
-  SCALE-Sim configuration (`ArrayHeight`, `ArrayWidth`, `*sramszkB`, `Dataflow`,
+- **`.cfg` compatible**: `--scale-config my.cfg` reuses an existing INI
+  configuration (`ArrayHeight`, `ArrayWidth`, `*sramszkB`, `Dataflow`,
   `Bandwidth`, …).
 
 ## Architecture templates
@@ -35,11 +35,13 @@ field:
 
 | preset        | flow  | array  | SRAM  | elem | B/cycle | intended use        |
 |---------------|-------|--------|-------|------|---------|---------------------|
-| `scale-ws`    | ws    | 16x16  | 256KiB| 4    | 64      | SCALE-Sim baseline  |
+| `scale-ws`    | ws    | 16x16  | 256KiB| 4    | 64      | compact baseline    |
 | `scale-os`    | os    | 16x16  | 256KiB| 4    | 64      | output stationary   |
 | `scale-is`    | is    | 16x16  | 256KiB| 4    | 64      | input stationary    |
 | `llm-decode`  | as-os | 32x16  | 512KiB| 2    | 128     | GEMV-like decode    |
 | `llm-prefill` | ws    | 32x32  | 1MiB  | 2    | 256     | large-M prefill     |
+| `eyeriss-rs`  | rs    | 12x14  | 108KiB| 2    | 64      | row-stationary      |
+| `dual-stationary` | ws-is | 16x16 | 256KiB | 2 | 128    | compute-bound bound |
 
 ## Usage
 
@@ -89,7 +91,7 @@ published at <https://akkaze.github.io/systolic-scale/>.
 
 ## Notes on the model
 
-- Compute time is analytic per tile (SCALE-Sim style); DRAM time is simulated.
+- Compute time is analytic per tile; DRAM time is simulated.
 - `ws-os` pins the weight tile for the whole `M` loop, so weight traffic drops
   by a factor of the `M`-tile count versus plain `ws`.
 - Outputs are written back once at the end (`M*N*elem_bytes`).

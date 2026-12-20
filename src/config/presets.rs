@@ -47,7 +47,7 @@ impl ArchPreset {
 pub const PRESETS: &[ArchPreset] = &[
     ArchPreset {
         name: "scale-ws",
-        description: "SCALE-Sim style weight-stationary array, fp32, 16x16",
+        description: "weight-stationary array, fp32, 16x16",
         height: 16,
         width: 16,
         dataflow: Dataflow::Ws,
@@ -57,7 +57,7 @@ pub const PRESETS: &[ArchPreset] = &[
     },
     ArchPreset {
         name: "scale-os",
-        description: "SCALE-Sim style output-stationary array, fp32, 16x16",
+        description: "output-stationary array, fp32, 16x16",
         height: 16,
         width: 16,
         dataflow: Dataflow::Os,
@@ -67,7 +67,7 @@ pub const PRESETS: &[ArchPreset] = &[
     },
     ArchPreset {
         name: "scale-is",
-        description: "SCALE-Sim style input-stationary array, fp32, 16x16",
+        description: "input-stationary array, fp32, 16x16",
         height: 16,
         width: 16,
         dataflow: Dataflow::Is,
@@ -94,6 +94,26 @@ pub const PRESETS: &[ArchPreset] = &[
         sram_kb: 1024,
         elem_bytes: 2,
         bytes_per_cycle: 256.0,
+    },
+    ArchPreset {
+        name: "eyeriss-rs",
+        description: "Eyeriss-style row-stationary array, fp16, 12x14",
+        height: 12,
+        width: 14,
+        dataflow: Dataflow::Rs,
+        sram_kb: 108,
+        elem_bytes: 2,
+        bytes_per_cycle: 64.0,
+    },
+    ArchPreset {
+        name: "dual-stationary",
+        description: "Weight + activation stationary array (compute-bound reference), fp16, 16x16",
+        height: 16,
+        width: 16,
+        dataflow: Dataflow::WsIs,
+        sram_kb: 256,
+        elem_bytes: 2,
+        bytes_per_cycle: 128.0,
     },
 ];
 

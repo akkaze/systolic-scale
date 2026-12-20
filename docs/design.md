@@ -2,7 +2,7 @@
 
 ## 源码结构
 
-模块边界与 SCALE-Sim 的 `compute/`、`memory/` 布局对应，每种数据流、每个存储部件
+模块边界按 `compute/`、`memory/` 划分，每种数据流、每个存储部件
 各自独立成文件：
 
 ```text
@@ -17,14 +17,14 @@ src/
     mod.rs          ArrayConfig / MemoryConfig / SimConfig
     dataflow.rs     数据流枚举与解析
     presets.rs      参数化架构模板
-    scale_ini.rs    SCALE-Sim .cfg 兼容读取
+    scale_ini.rs    .cfg（INI）兼容读取
   sim/
     mod.rs          对外导出 Simulator
     engine.rs       tile 调度与周期记账
     tile.rs         tile 几何与标签
-    compute/        每种数据流一个文件（同 SCALE-Sim compute/）
+    compute/        每种数据流一个文件
       ws.rs / os.rs / is.rs / ws_os.rs / as_os.rs
-    memory/         存储部件（同 SCALE-Sim memory/）
+    memory/         存储部件
       dram.rs           Ramulator 交互式驱动
       scratchpad.rs     片上双缓冲暂存（LRU）
       read_buffer.rs    读请求计数
@@ -36,35 +36,35 @@ src/
 
 ## 周期记账
 
-每个输出 tile 的计算时间是解析的（SCALE-Sim 风格），内存时间由 Ramulator 给出。
+每个输出 tile 的计算时间是解析的，内存时间由 Ramulator 给出。
 
 ```d2
 direction: down
 
 tile: 单个输出 tile {
-  style.fill: "#0f172a"
+  style.fill: "#eef2f7"
   style.stroke: "#2dd4bf"
-  style.font-color: "#e2e8f0"
+  style.font-color: "#1e293b"
 
   prologue: 流水填充 {
-    style.fill: "#1e293b"
+    style.fill: "#ffffff"
     style.stroke: "#38bdf8"
-    style.font-color: "#e2e8f0"
+    style.font-color: "#1e293b"
     note: (m_len-1) + (n_len-1)
   }
   steady: K 方向稳态 {
-    style.fill: "#134e4a"
+    style.fill: "#ccfbf1"
     style.stroke: "#2dd4bf"
-    style.font-color: "#ccfbf1"
+    style.font-color: "#134e4a"
     note: k_len 周期
   }
   prologue -> steady: 进入稳态
 }
 
 mem: 内存侧 (每个周期) {
-  style.fill: "#111827"
+  style.fill: "#f1f5f9"
   style.stroke: "#f472b6"
-  style.font-color: "#fce7f3"
+  style.font-color: "#9d174d"
 
   send: send(req) → 队列
   tick: tick() 推进 1 周期
@@ -102,7 +102,7 @@ shape: sequence_diagram
 
 engine: 仿真引擎
 array: 脉动阵列
-dram: Ramulator (InteractiveMemory)
+dram: 内存系统
 
 engine -> dram: issue(tile_bytes, tag)
 dram -> dram: send(req) / tick()
@@ -118,9 +118,9 @@ direction: right
 
 miss: tile 未命中 {
   shape: oval
-  style.fill: "#1e293b"
-  style.stroke: "#fbbf24"
-  style.font-color: "#fbbf24"
+  style.fill: "#fef3c7"
+  style.stroke: "#f59e0b"
+  style.font-color: "#92400e"
 }
 split: 按 tx_bytes 拆分
 queue: send() 入队

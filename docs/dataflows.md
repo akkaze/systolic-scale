@@ -8,14 +8,14 @@
 ```d2
 direction: right
 pe: PE 阵列 {
-  style.fill: "#0f172a"
+  style.fill: "#eef2f7"
   style.stroke: "#2dd4bf"
-  style.font-color: "#e2e8f0"
+  style.font-color: "#1e293b"
   w: 权重 (B) {
     shape: cylinder
-    style.fill: "#134e4a"
+    style.fill: "#ccfbf1"
     style.stroke: "#2dd4bf"
-    style.font-color: "#ccfbf1"
+    style.font-color: "#134e4a"
   }
 }
 a: 激活 (A) 流过
@@ -31,9 +31,9 @@ a -> pe.w -> c
 direction: right
 acc: 累加器 (C) {
   shape: hexagon
-  style.fill: "#134e4a"
-  style.stroke: "#fbbf24"
-  style.font-color: "#fef3c7"
+  style.fill: "#fef3c7"
+  style.stroke: "#f59e0b"
+  style.font-color: "#92400e"
 }
 a: 激活 (A)
 b: 权重 (B)
@@ -48,14 +48,14 @@ b -> acc
 ```d2
 direction: left
 pe: PE 阵列 {
-  style.fill: "#0f172a"
+  style.fill: "#eef2f7"
   style.stroke: "#2dd4bf"
-  style.font-color: "#e2e8f0"
+  style.font-color: "#1e293b"
   act: 激活 (A) {
     shape: cylinder
-    style.fill: "#134e4a"
+    style.fill: "#ccfbf1"
     style.stroke: "#2dd4bf"
-    style.font-color: "#ccfbf1"
+    style.font-color: "#134e4a"
   }
 }
 b: 权重 (B) 流过
@@ -70,28 +70,28 @@ pe.act -> b
 direction: down
 
 decode: Decode (GEMV) M=1 {
-  style.fill: "#0f172a"
+  style.fill: "#eef2f7"
   style.stroke: "#fbbf24"
-  style.font-color: "#e2e8f0"
+  style.font-color: "#1e293b"
 
   x: 激活 A[m,k] {
     shape: cylinder
-    style.fill: "#134e4a"
+    style.fill: "#ccfbf1"
     style.stroke: "#2dd4bf"
-    style.font-color: "#ccfbf1"
+    style.font-color: "#134e4a"
     note: 在阵列中固定整个 N 循环
   }
   pe: MAC 阵列 {
     shape: hexagon
-    style.fill: "#1f2a44"
+    style.fill: "#e0f2fe"
     style.stroke: "#2dd4bf"
-    style.font-color: "#fbbf24"
+    style.font-color: "#b45309"
     note: 部分和原地累加
   }
   w: 权重 B[k,n] {
-    style.fill: "#1e293b"
+    style.fill: "#ffffff"
     style.stroke: "#38bdf8"
-    style.font-color: "#e2e8f0"
+    style.font-color: "#1e293b"
     note: 流式、占主导带宽
   }
   x -> pe
@@ -116,15 +116,15 @@ decode: Decode (GEMV) M=1 {
 direction: down
 
 h: 批量 GEMM (M>1) {
-  style.fill: "#0f172a"
+  style.fill: "#eef2f7"
   style.stroke: "#2dd4bf"
-  style.font-color: "#e2e8f0"
+  style.font-color: "#1e293b"
 
   w: 权重 B[k,n] {
     shape: cylinder
-    style.fill: "#134e4a"
+    style.fill: "#ccfbf1"
     style.stroke: "#2dd4bf"
-    style.font-color: "#ccfbf1"
+    style.font-color: "#134e4a"
     note: 在 PE 中固定整个 M 循环
   }
   pe: MAC 阵列 {
@@ -135,9 +135,9 @@ h: 批量 GEMM (M>1) {
     note: 部分和原地累加
   }
   x: 激活 A[m,k] {
-    style.fill: "#1e293b"
+    style.fill: "#ffffff"
     style.stroke: "#38bdf8"
-    style.font-color: "#e2e8f0"
+    style.font-color: "#1e293b"
   }
   w -> pe
   x -> pe
@@ -148,12 +148,12 @@ h: 批量 GEMM (M>1) {
 调度顺序为 `(n, k, m)`：权重 tile 在 `m` 循环开始时取一次，`m` 内循环中固定在 PE。
 适合连续批处理（continuous batching）等 `M > 1` 的场景。
 
-## 五种数据流一览（grid）
+## 七种数据流一览（grid）
 
 ```d2
 flows: 数据流对比 {
   grid-rows: 2
-  grid-columns: 3
+  grid-columns: 4
   grid-gap: 24
 
   ws: WS\n权重驻留
@@ -161,6 +161,8 @@ flows: 数据流对比 {
   is: IS\n输入驻留
   wsos: WS-OS\n权重+输出驻留
   asos: AS-OS\n激活+输出驻留 (decode)
+  rs: RS\n行驻留 (Eyeriss)
+  wsis: WS-IS\n双驻留参考点
 }
 ```
 
@@ -173,6 +175,8 @@ flows: 数据流对比 {
 | `scale-is`    | is     | 16x16  | 256KiB | 4    | 64      |
 | `llm-decode`  | as-os  | 32x16  | 512KiB | 2    | 128     |
 | `llm-prefill` | ws     | 32x32  | 1MiB   | 2    | 256     |
+| `eyeriss-rs`  | rs     | 12x14  | 108KiB | 2    | 64      |
+| `dual-stationary` | ws-is | 16x16 | 256KiB | 2  | 128     |
 
 ```bash
 # 模板 + 任意覆盖
@@ -181,4 +185,5 @@ systolic-scale gemm --preset llm-decode --width 32 --sram-kb 1024 \
 ```
 
 自定义数据流名也接受：`ws`、`os`、`is`、`ws-os`（别名 `hybrid`、`wsos`）、
-`as-os`（别名 `asos`）。
+`as-os`（别名 `asos`、`is-os`）、`rs`（别名 `row`、`row-stationary`）、
+`ws-is`（别名 `wsis`、`dual`）。

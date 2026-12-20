@@ -9,18 +9,18 @@ theme:
   name: material
   language: zh
   palette:
-    - scheme: slate
-      primary: teal
-      accent: amber
-      toggle:
-        icon: material/weather-sunny
-        name: 切换为浅色
     - scheme: default
       primary: teal
       accent: amber
       toggle:
         icon: material/weather-night
         name: 切换为深色
+    - scheme: slate
+      primary: teal
+      accent: amber
+      toggle:
+        icon: material/weather-sunny
+        name: 切换为浅色
   features:
     - navigation.sections
     - navigation.top
@@ -28,7 +28,7 @@ theme:
 
 plugins:
   - d2:
-      layout: elk
+      layout: tala
       theme: 5
       pad: 20
   - search

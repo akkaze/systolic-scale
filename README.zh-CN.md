@@ -2,8 +2,8 @@
 
 [English](README.md) | **简体中文**
 
-一个 SCALE-Sim 风格的脉动阵列（systolic array）加速器模拟器，后端使用
-[Ramulator 2.1] 的**交互式（InteractiveMemory）接口**做周期精确的 DRAM 建模。
+一个脉动阵列（systolic array）加速器模拟器，后端使用
+[Ramulator 2.1] 做周期精确的 DRAM 建模。
 一次调用即完成仿真并直接给出性能，无需 trace 文件，也无需外部二进制。
 
 [Ramulator 2.1]: https://github.com/CMU-SAFARI/ramulator2
@@ -19,8 +19,8 @@
   按周期推进、完成项即时回收；剩余延迟体现为 stall 周期。
 - **输出**：周期数（计算/停顿/总计）、时间、DRAM 字节与请求数、SRAM 命中率、
   计算利用率、带宽利用率、GOPS。
-- **兼容 SCALE-Sim `.cfg`**：`--scale-config my.cfg` 可直接复用现有 SCALE-Sim
-  配置（`ArrayHeight`、`ArrayWidth`、`*sramszkB`、`Dataflow`、`Bandwidth` 等）。
+- **兼容 `.cfg` 配置**：`--scale-config my.cfg` 可直接复用现有 INI 配置
+  （`ArrayHeight`、`ArrayWidth`、`*sramszkB`、`Dataflow`、`Bandwidth` 等）。
 
 ## 架构模板
 
@@ -28,7 +28,7 @@
 
 | preset        | 数据流 | 阵列   | SRAM   | 元素 | B/cycle | 适用场景           |
 |---------------|--------|--------|--------|------|---------|--------------------|
-| `scale-ws`    | ws     | 16x16  | 256KiB | 4    | 64      | SCALE-Sim 基线     |
+| `scale-ws`    | ws     | 16x16  | 256KiB | 4    | 64      | 紧凑基线           |
 | `scale-os`    | os     | 16x16  | 256KiB | 4    | 64      | 输出驻留           |
 | `scale-is`    | is     | 16x16  | 256KiB | 4    | 64      | 输入驻留           |
 | `llm-decode`  | ws-os  | 32x16  | 512KiB | 2    | 128     | 类 GEMV decode     |
@@ -82,7 +82,7 @@ python -m ramulator export my_config.py -o hbm3.yaml
 
 ## 模型说明
 
-- 计算时间按 tile 解析（SCALE-Sim 风格）；DRAM 时间由仿真给出。
+- 计算时间按 tile 解析；DRAM 时间由仿真给出。
 - `ws-os` 在整个 `M` 循环中固定权重 tile，因此权重流量相比纯 `ws` 下降约
   `M` 方向 tile 数倍。
 - 输出在最后一次性写回（`M*N*elem_bytes`）。

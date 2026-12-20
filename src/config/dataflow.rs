@@ -22,6 +22,13 @@ pub enum Dataflow {
     /// accumulate in place. This is the natural mapping for LLM **decode**
     /// (GEMV-like: `M` small, `K`/`N` large, weight-bandwidth bound).
     AsOs,
+    /// Row-stationary (Eyeriss style): rows of both operands are kept on chip,
+    /// partial sums stay in the PEs. A middle ground between `os` and `ws-os`.
+    Rs,
+    /// Weight + activation stationary: both operands are kept in the array.
+    /// Reuse is bounded by the loop order, so this is mostly a compute-bound
+    /// reference point.
+    WsIs,
 }
 
 impl Dataflow {
@@ -32,22 +39,30 @@ impl Dataflow {
             Dataflow::Is => "is",
             Dataflow::WsOs => "ws-os",
             Dataflow::AsOs => "as-os",
+            Dataflow::Rs => "rs",
+            Dataflow::WsIs => "ws-is",
         }
     }
 
     /// Whether weights are pinned in the array (loaded once per N tile).
     pub fn weights_stationary(self) -> bool {
-        matches!(self, Dataflow::Ws | Dataflow::WsOs)
+        matches!(
+            self,
+            Dataflow::Ws | Dataflow::WsOs | Dataflow::WsIs | Dataflow::Rs
+        )
     }
 
     /// Whether activations are pinned in the array across the N loop.
     pub fn activations_stationary(self) -> bool {
-        matches!(self, Dataflow::Is | Dataflow::AsOs)
+        matches!(self, Dataflow::Is | Dataflow::AsOs | Dataflow::WsIs)
     }
 
     /// Whether partial sums stay in the array across K blocks.
     pub fn output_stationary(self) -> bool {
-        matches!(self, Dataflow::Os | Dataflow::WsOs | Dataflow::AsOs)
+        matches!(
+            self,
+            Dataflow::Os | Dataflow::WsOs | Dataflow::AsOs | Dataflow::Rs | Dataflow::WsIs
+        )
     }
 }
 
@@ -59,9 +74,11 @@ impl FromStr for Dataflow {
             "os" | "output" | "output-stationary" => Ok(Dataflow::Os),
             "is" | "input" | "input-stationary" => Ok(Dataflow::Is),
             "ws-os" | "wsos" | "hybrid" | "ws+os" => Ok(Dataflow::WsOs),
-            "as-os" | "asos" | "as+os" => Ok(Dataflow::AsOs),
+            "as-os" | "asos" | "as+os" | "is-os" => Ok(Dataflow::AsOs),
+            "rs" | "row" | "row-stationary" => Ok(Dataflow::Rs),
+            "ws-is" | "wsis" | "dual" | "dual-stationary" => Ok(Dataflow::WsIs),
             other => Err(format!(
-                "unknown dataflow `{other}` (use ws|os|is|ws-os|as-os)"
+                "unknown dataflow `{other}` (use ws|os|is|ws-os|as-os|rs|ws-is)"
             )),
         }
     }

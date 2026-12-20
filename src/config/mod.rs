@@ -2,7 +2,7 @@
 //! simulator configuration.
 //!
 //! Dataflows live in [`dataflow`], architecture templates in [`presets`], and
-//! SCALE-Sim `.cfg` parsing in [`scale_ini`].
+//! `.cfg` (INI) parsing in [`scale_ini`].
 
 pub mod dataflow;
 pub mod presets;

@@ -1,13 +1,15 @@
 //! Per-dataflow scheduling policies.
 //!
-//! Mirroring SCALE-Sim's `compute/` layout, each dataflow lives in its own
-//! module and implements the [`Compute`] trait: operand residency, loop order,
-//! K-block sizing and whether partial sums stay on chip.
+//! Each dataflow lives in its own module and implements the [`Compute`] trait:
+//! operand residency, loop order, K-block sizing and whether partial sums stay
+//! on chip.
 
 mod as_os;
 mod is;
 mod os;
+mod rs;
 mod ws;
+mod ws_is;
 mod ws_os;
 
 use crate::config::{ArrayConfig, Dataflow};
@@ -60,5 +62,7 @@ pub(crate) fn for_dataflow(df: Dataflow) -> &'static dyn Compute {
         Dataflow::Is => &is::Is,
         Dataflow::WsOs => &ws_os::WsOs,
         Dataflow::AsOs => &as_os::AsOs,
+        Dataflow::Rs => &rs::Rs,
+        Dataflow::WsIs => &ws_is::WsIs,
     }
 }

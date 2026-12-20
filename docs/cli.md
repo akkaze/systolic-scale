@@ -15,11 +15,11 @@ systolic-scale <COMMAND>
 | 参数              | 默认值                    | 说明                               |
 |-------------------|---------------------------|------------------------------------|
 | `--preset`        | 无                        | 架构模板名（见 `presets`）          |
-| `--scale-config`  | 无                        | SCALE-Sim `.cfg`，作为配置基线      |
+| `--scale-config`  | 无                        | `.cfg`（INI），作为配置基线        |
 | `--dram`          | `configs/ddr4_2400.yaml`  | Ramulator YAML 配置                |
 | `--height`        | 模板值 / 16               | 阵列行数                           |
 | `--width`         | 模板值 / 16               | 阵列列数                           |
-| `--dataflow`      | 模板值 / `ws`             | `ws` \| `os` \| `is` \| `ws-os`    |
+| `--dataflow`      | 模板值 / `ws`             | `ws`\|`os`\|`is`\|`ws-os`\|`as-os`\|`rs`\|`ws-is` |
 | `--sram-kb`       | 模板值 / 256              | 片上缓冲（KiB）                     |
 | `--elem-bytes`    | 模板值 / 4                | 元素字节数（2=fp16，4=fp32）        |
 | `--bytes-per-cycle` | 模板值 / 64             | 总线带宽（B/DRAM 周期）             |
@@ -45,16 +45,16 @@ systolic-scale gemm --preset scale-ws \
 # 卷积：56x56x64，3x3 卷积核，64 个输出通道
 systolic-scale conv --h 56 --w 56 --c 64 --k 64 --r 3 --s 3
 
-# 使用 SCALE-Sim 配置（INI）
+# 使用 .cfg 配置（INI）
 systolic-scale gemm --scale-config configs/scale_example.cfg --m 1 --n 1024 --k 1024
 
 # JSON 结果（便于脚本处理）
 systolic-scale gemm --preset llm-decode --m 1 --n 1024 --k 1024 --json
 ```
 
-## SCALE-Sim 配置兼容
+## .cfg 配置兼容
 
-`--scale-config` 直接读取 SCALE-Sim 的 `.cfg`，识别以下键（其余键忽略）：
+`--scale-config` 直接读取 `.cfg`，识别以下键（其余键忽略）：
 
 | 段 | 键 | 作用 |
 |----|----|------|

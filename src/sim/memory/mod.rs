@@ -1,9 +1,8 @@
 //! Memory subsystem: scratchpad, request buffers and the DRAM driver.
 //!
-//! Modelled after SCALE-Sim's `memory/` package — the on-chip scratchpad and
-//! the read/write request paths are separate modules — but the off-chip timing
-//! comes from Ramulator's interactive interface rather than estimated
-//! bandwidth.
+//! The on-chip scratchpad and the read/write request paths are separate
+//! modules; off-chip timing comes from a cycle-accurate DRAM model rather than
+//! an estimated bandwidth.
 
 mod dram;
 mod read_buffer;

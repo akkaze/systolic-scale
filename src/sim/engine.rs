@@ -49,9 +49,8 @@ pub struct Simulator {
     write_buffer: WriteBuffer,
     addr_of: HashMap<u64, i64>,
     next_addr: i64,
-    /// Operand tile currently pinned in the array (IS/AS-OS: activations,
-    /// WS-OS: weights).
-    pinned_operand: Option<u64>,
+    /// Operand tiles currently pinned in the array, indexed `[A, B]`.
+    pinned: [Option<u64>; 2],
     stats: Stats,
 }
 
@@ -101,7 +100,7 @@ impl Simulator {
             write_buffer: WriteBuffer::default(),
             addr_of: HashMap::new(),
             next_addr: 0,
-            pinned_operand: None,
+            pinned: [None, None],
             stats,
         })
     }
@@ -231,7 +230,7 @@ impl Simulator {
         let b_bytes = tile.k_len as u64 * tile.n_len as u64 * self.elem();
 
         let (a_mode, b_mode) = self.policy.acc_modes();
-        let a_hit = self.operand_access(tile.a_key, a_bytes, a_mode);
+        let a_hit = self.operand_access(0, tile.a_key, a_bytes, a_mode);
         if a_hit {
             self.stats.sram_hits += 1;
         } else {
@@ -240,7 +239,7 @@ impl Simulator {
             self.issue(base, a_bytes, false, tile.id)?;
         }
 
-        let b_hit = self.operand_access(tile.b_key, b_bytes, b_mode);
+        let b_hit = self.operand_access(1, tile.b_key, b_bytes, b_mode);
         if b_hit {
             self.stats.sram_hits += 1;
         } else {
@@ -251,11 +250,13 @@ impl Simulator {
         Ok(())
     }
 
-    fn operand_access(&mut self, key: u64, bytes: u64, mode: AccMode) -> bool {
+    /// Access one operand tile; `slot` is 0 for A and 1 for B so that both can
+    /// be pinned simultaneously (WS-IS).
+    fn operand_access(&mut self, slot: usize, key: u64, bytes: u64, mode: AccMode) -> bool {
         match mode {
             AccMode::Pinned => {
-                let hit = self.pinned_operand == Some(key);
-                self.pinned_operand = Some(key);
+                let hit = self.pinned[slot] == Some(key);
+                self.pinned[slot] = Some(key);
                 hit
             }
             AccMode::Cached => self.scratchpad.access(key, bytes),

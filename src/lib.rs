@@ -1,12 +1,9 @@
 //! # systolic-scale
 //!
-//! A SCALE-Sim–style systolic-array accelerator model whose off-chip memory is
-//! simulated cycle-accurately by [Ramulator 2.1] through its **interactive**
-//! interface: requests are injected one by one, the memory system is ticked a
-//! cycle at a time, and completions are drained as they arrive. No memory trace
-//! files are involved.
+//! A systolic-array accelerator model whose off-chip memory is simulated
+//! cycle-accurately by [Ramulator 2.1]. No memory trace files are involved.
 //!
-//! The array model is tile-level and analytic (like SCALE-Sim): a GEMM is
+//! The array model is tile-level and analytic: a GEMM is
 //! blocked into `height x width` output tiles, each tile's compute time is
 //! `k_len + (m_len-1) + (n_len-1)` cycles, and every operand tile that is not
 //! resident in the on-chip buffer is fetched from Ramulator. With
@@ -47,7 +44,7 @@ pub use sim::{Error, Simulator};
 pub use stats::Stats;
 pub use workload::{Conv2d, Gemm};
 
-/// One-shot entry point: run a single InteractiveMemory-backed simulation and
+/// One-shot entry point: run a single simulation and
 /// return the performance numbers immediately.
 pub fn simulate(cfg: &SimConfig, gemm: Gemm) -> Result<Stats, Error> {
     Simulator::new(cfg.clone(), gemm)?.run()

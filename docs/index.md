@@ -1,17 +1,16 @@
 # 总览
 
-`systolic-scale` 是一个 SCALE-Sim 风格的脉动阵列加速器模拟器。与只做解析建模的
-版本不同，它的片外内存由 **Ramulator 2.1** 逐周期驱动：算子 tile 未命中片上缓存时，
-模拟器把请求逐条注入 `InteractiveMemory`，按周期推进内存系统，并在完成时立刻回收。
-**一次仿真调用即可得到完整性能。**
+`systolic-scale` 是一个脉动阵列加速器模拟器。片外内存由 **Ramulator 2.1**
+做周期精确建模：算子 tile 未命中片上缓存时，模拟器按周期推进内存系统，并在
+数据返回后立即继续计算。**一次仿真调用即可得到完整性能。**
 
 ```d2
 direction: right
 
 host: 主机 / 框架 {
-  style.fill: "#0f172a"
+  style.fill: "#eef2f7"
   style.stroke: "#2dd4bf"
-  style.font-color: "#e2e8f0"
+  style.font-color: "#1e293b"
 
   wl: 工作负载 {
     shape: page
@@ -24,9 +23,9 @@ host: 主机 / 框架 {
 }
 
 acc: systolic-scale {
-  style.fill: "#0f172a"
+  style.fill: "#eef2f7"
   style.stroke: "#fbbf24"
-  style.font-color: "#e2e8f0"
+  style.font-color: "#1e293b"
 
   tiler: Tile 划分 {
     style.fill: "#1f2a44"
@@ -37,23 +36,23 @@ acc: systolic-scale {
 
   array: 脉动阵列 HxW {
     shape: hexagon
-    style.fill: "#134e4a"
+    style.fill: "#ccfbf1"
     style.stroke: "#2dd4bf"
-    style.font-color: "#ccfbf1"
+    style.font-color: "#134e4a"
   }
 
   sram: 片上缓冲 (LRU) {
     shape: cylinder
-    style.fill: "#1e293b"
+    style.fill: "#ffffff"
     style.stroke: "#94a3b8"
-    style.font-color: "#e2e8f0"
+    style.font-color: "#1e293b"
   }
 }
 
 dram: Ramulator 2.1 {
-  style.fill: "#111827"
+  style.fill: "#f1f5f9"
   style.stroke: "#f472b6"
-  style.font-color: "#fce7f3"
+  style.font-color: "#9d174d"
 
   fe: External 前端
   ctrl: GenericDDR 控制器
