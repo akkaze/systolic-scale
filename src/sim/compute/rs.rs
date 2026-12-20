@@ -1,34 +1,24 @@
-//! Row-stationary (Eyeriss style): rows of both operands stay on chip and
-//! partial sums remain in the PEs.
+//! Row-stationary (Eyeriss style): every PE row keeps its filter element and
+//! broadcasts the activation, which the `os` skeleton already describes; the
+//! filter is what stays resident.
 
-use super::{AccMode, Compute, Dims};
 use crate::config::ArrayConfig;
+
+use super::super::operands::Operands;
+use super::super::schedule::{self, Schedule};
+use super::{Compute, Residency};
 
 pub(crate) struct Rs;
 
 impl Compute for Rs {
-    fn acc_modes(&self) -> (AccMode, AccMode) {
-        // Both operands are cached; the accumulator stays in the array.
-        (AccMode::Cached, AccMode::Cached)
-    }
-
-    fn order(&self, d: Dims) -> Vec<(usize, usize, usize)> {
-        let mut v = Vec::with_capacity(d.m_tiles * d.n_tiles * d.k_tiles);
-        for kt in 0..d.k_tiles {
-            for ni in 0..d.n_tiles {
-                for mi in 0..d.m_tiles {
-                    v.push((mi, ni, kt));
-                }
-            }
+    fn residency(&self) -> Residency {
+        Residency {
+            filter: true,
+            ..Residency::default()
         }
-        v
     }
 
-    fn per_k_bytes(&self, array: &ArrayConfig, elem_bytes: usize) -> u64 {
-        ((array.height + array.width) * elem_bytes) as u64
-    }
-
-    fn output_stationary(&self) -> bool {
-        true
+    fn schedule(&self, operands: &Operands, array: &ArrayConfig) -> Schedule {
+        schedule::os(operands, array.height, array.width)
     }
 }

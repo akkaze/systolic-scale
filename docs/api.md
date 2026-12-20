@@ -103,13 +103,16 @@ pub struct Stats {
     pub m: usize, pub n: usize, pub k: usize,
     pub array_height: usize, pub array_width: usize,
     pub dataflow: String,
-    pub tiles: u64, pub macs: u64, pub ops: u64,
+    pub folds: u64, pub macs: u64, pub ops: u64,
     pub compute_cycles: u64, pub stall_cycles: u64, pub total_cycles: u64,
     pub total_time_ns: f64,
     pub dram_read_bytes: u64, pub dram_write_bytes: u64,
     pub dram_read_requests: u64, pub dram_write_requests: u64,
+    pub sram_ifmap_reads: u64, pub sram_filter_reads: u64, pub sram_ofmap_writes: u64,
     pub sram_hits: u64, pub sram_misses: u64,
+    pub mapping_efficiency: f64,
     pub compute_utilization: f64,
+    pub overall_utilization: f64,
     pub bandwidth_utilization: f64,
     pub achieved_gops: f64,
 }
@@ -119,9 +122,13 @@ pub struct Stats {
 `finalize` 中由原始计数器计算：
 
 - `total_cycles = compute_cycles + stall_cycles`
-- `compute_utilization = macs / (total_cycles · H · W)`
+- `overall_utilization = macs / (total_cycles · H · W)`
 - `bandwidth_utilization = 字节数 / (total_cycles · bytes_per_cycle)`
 - `achieved_gops = ops / total_time_ns`
+
+`mapping_efficiency` 与 `compute_utilization` 直接来自 demand 矩阵的逐 fold 平均
+（与 SCALE-Sim 报告同口径），`compute_cycles` 是 demand 矩阵最后一行对应的 0 基
+下标。
 
 ## 错误处理
 

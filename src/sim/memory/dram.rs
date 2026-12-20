@@ -115,6 +115,21 @@ impl Dram {
         Ok(stalls)
     }
 
+    /// Tick until every injected request has retired; returns the cycles spent.
+    pub(crate) fn flush(&mut self) -> Result<u64, Error> {
+        let mut cycles = 0u64;
+        while !self.pending.is_empty() {
+            self.ram.tick();
+            self.ticks += 1;
+            self.drain();
+            cycles += 1;
+            if cycles > 200_000_000 {
+                return Err(Error::Dram("requests never completed".into()));
+            }
+        }
+        Ok(cycles)
+    }
+
     fn drain(&mut self) {
         for rid in self.ram.take_completions() {
             if let Some(tag) = self.pending.remove(&rid) {

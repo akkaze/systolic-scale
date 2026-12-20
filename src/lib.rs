@@ -3,18 +3,20 @@
 //! A systolic-array accelerator model whose off-chip memory is simulated
 //! cycle-accurately by [Ramulator 2.1].
 //!
-//! The array model is tile-level and analytic: a GEMM is
-//! blocked into `height x width` output tiles, each tile's compute time is
-//! `k_len + (m_len-1) + (n_len-1)` cycles, and every operand tile that is not
-//! resident in the on-chip buffer is fetched from Ramulator. With
-//! `double_buffer` enabled, the next tile's fetch overlaps the current tile's
-//! compute; the remaining DRAM latency shows up as stall cycles.
+//! The array is driven by SCALE-Sim style **demand matrices**: the operands of
+//! a GEMM are folded into array-sized chunks, skewed to match the systolic
+//! pipeline, and each demand row costs exactly one cycle. For the `ws`, `os`
+//! and `is` dataflows the cycle counts, SRAM access counts, mapping efficiency
+//! and compute utilization match SCALE-Sim's reports. Every element that is not
+//! already in the on-chip buffer becomes a DRAM request, and the DRAM latency
+//! that cannot be hidden shows up as stall cycles.
 //!
-//! Five dataflows are supported: `ws`, `os`, `is`, `ws-os` and **`as-os`**
-//! (activations pinned in the array, partial sums accumulated in place), which
-//! maps LLM **decode**'s GEMV-like shape well. Architectures are **templates**:
-//! see [`PRESETS`] / [`ArchPreset`] for parameterised defaults that can be
-//! overridden field by field.
+//! Seven dataflows are supported: `ws`, `os`, `is`, plus **`as-os`**
+//! (activations and partial sums pinned in the array, which maps LLM **decode**
+//! well), `ws-os` (pinned weights, batched decode), `rs` (Eyeriss-style row
+//! stationary) and `ws-is` (dual stationary reference). Architectures are
+//! **templates**: see [`PRESETS`] / [`ArchPreset`] for parameterised defaults
+//! that can be overridden field by field.
 //!
 //! [Ramulator 2.1]: https://github.com/CMU-SAFARI/ramulator2
 //!

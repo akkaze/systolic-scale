@@ -25,9 +25,10 @@ pub(crate) enum Cmd {
     Gemm {
         #[command(flatten)]
         common: Common,
-        /// Output rows (M).
+        /// Output rows (M). For decode templates this is the token count and
+        /// defaults to the preset's value (e.g. 4 for `llm-mtp-decode`).
         #[arg(long)]
-        m: usize,
+        m: Option<usize>,
         /// Output columns (N).
         #[arg(long)]
         n: usize,
@@ -110,6 +111,14 @@ pub(crate) struct Common {
 }
 
 impl Common {
+    /// Token count (that is, `M`) declared by the selected preset, if any.
+    pub(crate) fn preset_tokens(&self) -> Option<usize> {
+        self.preset
+            .as_deref()
+            .and_then(ArchPreset::get)
+            .and_then(|p| p.tokens)
+    }
+
     /// Resolve the base configuration (template / SCALE cfg / defaults) and
     /// apply explicit overrides.
     pub(crate) fn into_config(self) -> Result<(SimConfig, bool), String> {

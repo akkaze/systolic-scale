@@ -1,8 +1,9 @@
 # 总览
 
-`systolic-scale` 是一个脉动阵列加速器模拟器。片外内存由 **Ramulator 2.1**
-做周期精确建模：算子 tile 未命中片上缓存时，模拟器按周期推进内存系统，并在
-数据返回后立即继续计算。**一次仿真调用即可得到完整性能。**
+`systolic-scale` 是一个脉动阵列加速器模拟器。阵列时序按 SCALE-Sim 的方式由
+**demand 矩阵**驱动（每行一拍），片外内存由 **Ramulator 2.1** 做周期精确建模：
+算子未命中片上缓存时，模拟器按拍推进内存系统，并在数据返回后继续计算。
+**一次仿真调用即可得到完整性能。**
 
 ```d2
 direction: right
@@ -27,11 +28,11 @@ acc: systolic-scale {
   style.stroke: "#fbbf24"
   style.font-color: "#1e293b"
 
-  tiler: Tile 划分 {
+  tiler: Demand 调度 {
     style.fill: "#1f2a44"
     style.stroke: "#2dd4bf"
     style.font-color: "#fbbf24"
-    blk: K 分块 / M,N tile
+    blk: fold / skew / bubble
   }
 
   array: 脉动阵列 HxW {
@@ -61,9 +62,9 @@ dram: Ramulator 2.1 {
 }
 
 host.wl -> acc.tiler: 形状参数
-acc.tiler -> acc.array: 调度顺序
+acc.tiler -> acc.array: 每拍 demand
 acc.tiler -> acc.sram: 命中 / 缺失
-acc.sram -> dram.fe: 未命中请求 (逐条)
+acc.sram -> dram.fe: 未命中请求
 dram.dev -> acc.sram: 完成回填
 acc.array -> host: Stats
 ```
@@ -107,16 +108,19 @@ cargo build --release
 
 ```
 GEMM 256x256x256  array 16x16  dataflow ws
-  tiles              : 256
+  folds              : 256
   MACs               : 16777216
-  compute cycles     : 73216
-  stall cycles       : 380539
-  total cycles       : 453755
-  total time         : 377.978 us
+  compute cycles     : 77311
+  stall cycles       : 317749
+  total cycles       : 395060
+  total time         : 329.085 us
+  SRAM reads         : ifmap 1048576 / filter 65536 / ofmap writes 1048576
+  SRAM hit / miss    : 2088960 / 73728
   DRAM read          : 4456448 B (69632 reqs)
   DRAM write         : 262144 B (4096 reqs)
-  SRAM hit / miss    : 240 / 272
-  compute utilization: 14.4%
-  bandwidth util.    : 16.2%
-  throughput         : 88.8 GOPS
+  mapping efficiency : 100.0%
+  compute utilization: 80.8%
+  overall utilization: 16.6%
+  bandwidth util.    : 18.7%
+  throughput         : 102.0 GOPS
 ```

@@ -1,36 +1,25 @@
-//! Activation-stationary + output-stationary hybrid (LLM decode).
-//!
-//! The (small) activation tile stays in the array across the N loop while
-//! weights stream through it; partial sums accumulate in place so K blocking
-//! never needs a partial-sum round trip.
+//! Activation-stationary + output-stationary, the decode-oriented mapping: the
+//! activation tile and the partial sums stay in the array, so only weights are
+//! streamed and the output is written back once.
 
-use super::{AccMode, Compute, Dims};
 use crate::config::ArrayConfig;
+
+use super::super::operands::Operands;
+use super::super::schedule::{self, Schedule};
+use super::{Compute, Residency};
 
 pub(crate) struct AsOs;
 
 impl Compute for AsOs {
-    fn acc_modes(&self) -> (AccMode, AccMode) {
-        (AccMode::Pinned, AccMode::Streamed)
-    }
-
-    fn order(&self, d: Dims) -> Vec<(usize, usize, usize)> {
-        let mut v = Vec::with_capacity(d.m_tiles * d.n_tiles * d.k_tiles);
-        for kt in 0..d.k_tiles {
-            for ni in 0..d.n_tiles {
-                for mi in 0..d.m_tiles {
-                    v.push((mi, ni, kt));
-                }
-            }
+    fn residency(&self) -> Residency {
+        Residency {
+            ifmap: true,
+            filter: false,
+            ofmap: true,
         }
-        v
     }
 
-    fn per_k_bytes(&self, array: &ArrayConfig, elem_bytes: usize) -> u64 {
-        (array.width * elem_bytes) as u64
-    }
-
-    fn output_stationary(&self) -> bool {
-        true
+    fn schedule(&self, operands: &Operands, array: &ArrayConfig) -> Schedule {
+        schedule::is(operands, array.height, array.width)
     }
 }

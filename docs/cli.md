@@ -28,6 +28,9 @@ systolic-scale <COMMAND>
 
 显式参数**覆盖**模板中的对应字段，其余字段沿用模板。
 
+`gemm` 的 `--m` 就是 decode 的 token 数：模板可以带一个默认 token 数
+（`llm-mtp-decode` 为 4），此时 `--m` 可省略，显式给出则以 `--m` 为准。
+
 ## 示例
 
 ```bash
@@ -36,6 +39,10 @@ systolic-scale gemm --m 1024 --n 1024 --k 1024
 
 # LLM decode（ws-os）
 systolic-scale gemm --preset llm-decode --m 1 --n 4096 --k 4096
+
+# MTP decode：token 数默认为 4，可用 --m 覆盖
+systolic-scale gemm --preset llm-mtp-decode --n 4096 --k 4096
+systolic-scale gemm --preset llm-mtp-decode --m 8 --n 4096 --k 4096
 
 # 覆盖模板参数：32x8 阵列、512KiB、混合数据流
 systolic-scale gemm --preset scale-ws \
@@ -137,16 +144,21 @@ runs.r3 -> agg
 m, n, k                 问题规模
 array_height/width      阵列尺寸
 dataflow                数据流
-tiles                   tile 总数
+folds                   fold 数（阵列尺寸的输出块）
 macs, ops               MAC / 运算数
-compute_cycles          计算周期
+compute_cycles          计算周期（demand 矩阵行数 − 1，SCALE-Sim 口径）
 stall_cycles            访存停顿周期
 total_cycles            总周期
 total_time_ns           总时间（由 tCK 换算）
 dram_read_bytes/requests
 dram_write_bytes/requests
-sram_hits, sram_misses
-compute_utilization     计算利用率
+sram_ifmap_reads        ifmap SRAM 读次数
+sram_filter_reads       filter SRAM 读次数
+sram_ofmap_writes       ofmap SRAM 写次数
+sram_hits, sram_misses  SRAM 行命中 / 缺失
+mapping_efficiency      映射效率（逐 fold 平均）
+compute_utilization     计算利用率（逐 fold 平均）
+overall_utilization     整体利用率 MACs/(总周期·PE 数)
 bandwidth_utilization   带宽利用率
 achieved_gops           等效吞吐（GOPS）
 ```

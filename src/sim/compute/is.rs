@@ -1,33 +1,22 @@
-//! Input-stationary: activations stay in the array across the N loop.
+//! Input-stationary: the SCALE-Sim `is` mapping, activations stay in the array.
 
-use super::{AccMode, Compute, Dims};
 use crate::config::ArrayConfig;
+
+use super::super::operands::Operands;
+use super::super::schedule::{self, Schedule};
+use super::{Compute, Residency};
 
 pub(crate) struct Is;
 
 impl Compute for Is {
-    fn acc_modes(&self) -> (AccMode, AccMode) {
-        // Activations pinned in the array; weights cached in the buffer.
-        (AccMode::Pinned, AccMode::Cached)
-    }
-
-    fn order(&self, d: Dims) -> Vec<(usize, usize, usize)> {
-        let mut v = Vec::with_capacity(d.m_tiles * d.n_tiles * d.k_tiles);
-        for kt in 0..d.k_tiles {
-            for mi in 0..d.m_tiles {
-                for ni in 0..d.n_tiles {
-                    v.push((mi, ni, kt));
-                }
-            }
+    fn residency(&self) -> Residency {
+        Residency {
+            ifmap: true,
+            ..Residency::default()
         }
-        v
     }
 
-    fn per_k_bytes(&self, array: &ArrayConfig, elem_bytes: usize) -> u64 {
-        (array.width * elem_bytes) as u64
-    }
-
-    fn output_stationary(&self) -> bool {
-        false
+    fn schedule(&self, operands: &Operands, array: &ArrayConfig) -> Schedule {
+        schedule::is(operands, array.height, array.width)
     }
 }

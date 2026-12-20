@@ -22,7 +22,18 @@ pub fn run() -> ExitCode {
             report::print_presets();
             return ExitCode::SUCCESS;
         }
-        Cmd::Gemm { common, m, n, k } => (Gemm::new(m, n, k), common),
+        Cmd::Gemm { common, m, n, k } => {
+            // `M` is the token count for decode templates, so presets may
+            // supply a default and leave `--m` optional.
+            let m = match m.or_else(|| common.preset_tokens()) {
+                Some(m) => m,
+                None => {
+                    eprintln!("error: missing --m (no default token count for this configuration)");
+                    return ExitCode::FAILURE;
+                }
+            };
+            (Gemm::new(m, n, k), common)
+        }
         Cmd::Conv {
             common,
             h,

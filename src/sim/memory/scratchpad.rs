@@ -2,12 +2,16 @@
 
 use std::collections::HashMap;
 
-/// Byte-capacity LRU cache keyed by an arbitrary `u64` tile id.
+/// Byte-capacity LRU cache keyed by an arbitrary `u64` element id.
 pub(crate) struct Scratchpad {
     capacity: u64,
     used: u64,
     clock: u64,
     entries: HashMap<u64, Entry>,
+    /// Accesses that found the element resident.
+    pub(crate) hits: u64,
+    /// Accesses that had to bring the element in.
+    pub(crate) misses: u64,
 }
 
 struct Entry {
@@ -22,6 +26,8 @@ impl Scratchpad {
             used: 0,
             clock: 0,
             entries: HashMap::new(),
+            hits: 0,
+            misses: 0,
         }
     }
 
@@ -33,8 +39,10 @@ impl Scratchpad {
         self.clock += 1;
         if let Some(e) = self.entries.get_mut(&id) {
             e.last_used = self.clock;
+            self.hits += 1;
             return true;
         }
+        self.misses += 1;
         if bytes > self.capacity {
             return false;
         }

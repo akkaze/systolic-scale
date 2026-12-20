@@ -1,36 +1,20 @@
-//! Output-stationary: everything streams, the accumulator stays on chip.
+//! Output-stationary: the SCALE-Sim `os` mapping, outputs accumulate in the
+//! array (they are written back once, at the end of the layer).
 
-use super::{AccMode, Compute, Dims};
 use crate::config::ArrayConfig;
+
+use super::super::operands::Operands;
+use super::super::schedule::{self, Schedule};
+use super::{Compute, Residency};
 
 pub(crate) struct Os;
 
 impl Compute for Os {
-    fn acc_modes(&self) -> (AccMode, AccMode) {
-        (AccMode::Streamed, AccMode::Streamed)
+    fn residency(&self) -> Residency {
+        Residency::default()
     }
 
-    fn order(&self, d: Dims) -> Vec<(usize, usize, usize)> {
-        let mut v = Vec::with_capacity(d.m_tiles * d.n_tiles * d.k_tiles);
-        for kt in 0..d.k_tiles {
-            for ni in 0..d.n_tiles {
-                for mi in 0..d.m_tiles {
-                    v.push((mi, ni, kt));
-                }
-            }
-        }
-        v
-    }
-
-    fn per_k_bytes(&self, array: &ArrayConfig, elem_bytes: usize) -> u64 {
-        ((array.height + array.width) * elem_bytes) as u64
-    }
-
-    fn output_stationary(&self) -> bool {
-        true
-    }
-
-    fn accumulator_bytes(&self, array: &ArrayConfig, elem_bytes: usize) -> u64 {
-        (array.height * array.width * elem_bytes) as u64
+    fn schedule(&self, operands: &Operands, array: &ArrayConfig) -> Schedule {
+        schedule::os(operands, array.height, array.width)
     }
 }

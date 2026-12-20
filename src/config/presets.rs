@@ -20,6 +20,9 @@ pub struct ArchPreset {
     pub sram_kb: usize,
     pub elem_bytes: usize,
     pub bytes_per_cycle: f64,
+    /// Default number of tokens per decode step (that is, `M`), used when the
+    /// CLI does not pass `--m`. Only decode-oriented templates set this.
+    pub tokens: Option<usize>,
 }
 
 impl ArchPreset {
@@ -54,6 +57,7 @@ pub const PRESETS: &[ArchPreset] = &[
         sram_kb: 256,
         elem_bytes: 4,
         bytes_per_cycle: 64.0,
+        tokens: None,
     },
     ArchPreset {
         name: "scale-os",
@@ -64,6 +68,7 @@ pub const PRESETS: &[ArchPreset] = &[
         sram_kb: 256,
         elem_bytes: 4,
         bytes_per_cycle: 64.0,
+        tokens: None,
     },
     ArchPreset {
         name: "scale-is",
@@ -74,6 +79,7 @@ pub const PRESETS: &[ArchPreset] = &[
         sram_kb: 256,
         elem_bytes: 4,
         bytes_per_cycle: 64.0,
+        tokens: None,
     },
     ArchPreset {
         name: "llm-decode",
@@ -84,6 +90,18 @@ pub const PRESETS: &[ArchPreset] = &[
         sram_kb: 512,
         elem_bytes: 2,
         bytes_per_cycle: 128.0,
+        tokens: None,
+    },
+    ArchPreset {
+        name: "llm-mtp-decode",
+        description: "LLM multi-token-prediction decode, AS-OS, fp16, 32x32, 4 tokens/step",
+        height: 32,
+        width: 32,
+        dataflow: Dataflow::AsOs,
+        sram_kb: 1024,
+        elem_bytes: 2,
+        bytes_per_cycle: 256.0,
+        tokens: Some(4),
     },
     ArchPreset {
         name: "llm-prefill",
@@ -94,6 +112,7 @@ pub const PRESETS: &[ArchPreset] = &[
         sram_kb: 1024,
         elem_bytes: 2,
         bytes_per_cycle: 256.0,
+        tokens: None,
     },
     ArchPreset {
         name: "eyeriss-rs",
@@ -104,6 +123,7 @@ pub const PRESETS: &[ArchPreset] = &[
         sram_kb: 108,
         elem_bytes: 2,
         bytes_per_cycle: 64.0,
+        tokens: None,
     },
     ArchPreset {
         name: "dual-stationary",
@@ -114,6 +134,7 @@ pub const PRESETS: &[ArchPreset] = &[
         sram_kb: 256,
         elem_bytes: 2,
         bytes_per_cycle: 128.0,
+        tokens: None,
     },
 ];
 
@@ -143,5 +164,15 @@ mod tests {
             assert!(ArchPreset::get(p.name).is_some());
         }
         assert!(ArchPreset::get("llm-decode").unwrap().dataflow == Dataflow::AsOs);
+    }
+
+    #[test]
+    fn mtp_decode_defaults_to_four_tokens() {
+        let p = ArchPreset::get("llm-mtp-decode").unwrap();
+        assert_eq!(p.dataflow, Dataflow::AsOs);
+        assert_eq!((p.height, p.width), (32, 32));
+        assert_eq!(p.tokens, Some(4));
+        // Non-decode templates do not preset a token count.
+        assert_eq!(ArchPreset::get("llm-prefill").unwrap().tokens, None);
     }
 }

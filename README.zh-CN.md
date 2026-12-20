@@ -10,15 +10,18 @@
 
 ## 建模内容
 
-- **阵列**：`height x width` 的 MAC 阵列，按 tile 级解析时序
-  （每个输出 tile 为 `k_len + (m_len-1) + (n_len-1)` 个周期）。
-- **数据流**：`ws`、`os`、`is`，以及混合 **`ws-os`**——权重固定在 PE 中、
-  部分和在原地累加，非常适合 LLM **decode**（类 GEMV，`M` 小、`K`/`N` 大）。
-- **片上缓冲**：按字节容量的 LRU，各数据流有不同的驻留规则。
-- **片外内存**：每个未命中缓存的算子 tile 都逐请求注入 Ramulator，内存系统
-  按周期推进、完成项即时回收；剩余延迟体现为 stall 周期。
-- **输出**：周期数（计算/停顿/总计）、时间、DRAM 字节与请求数、SRAM 命中率、
-  计算利用率、带宽利用率、GOPS。
+- **阵列**：`height x width` 的 MAC 阵列，由 SCALE-Sim 风格的 **demand 矩阵**
+  驱动——算子按阵列尺寸折叠、按脉动流水做 skew，每一行 demand 恰好一拍。
+  `ws`/`os`/`is` 三个数据流的周期数、SRAM 访问次数、映射效率与计算利用率
+  与 SCALE-Sim 报告逐项一致。
+- **数据流**：`ws`、`os`、`is`，以及四个混合数据流：**`as-os`**（激活与部分和
+  都驻留，LLM **decode** 的自然映射）、`ws-os`（连续批处理 decode）、
+  **`rs`**（Eyeriss 风格行驻留）和 `ws-is`（双驻留、计算受限参考点）。
+- **片上缓冲**：按字节容量的 LRU（64 B 行粒度），由未被阵列固定的算子共享。
+- **片外内存**：每次缓冲未命中都注入 Ramulator，内存系统每拍推进一次、
+  完成项即时回收；剩余延迟体现为 stall 周期。
+- **输出**：fold 数、周期数（计算/停顿/总计）、时间、DRAM 字节与请求数、
+  SRAM 访问次数与命中率、映射效率、计算利用率与整体利用率、带宽利用率、GOPS。
 - **兼容 `.cfg` 配置**：`--scale-config my.cfg` 可直接复用现有 INI 配置
   （`ArrayHeight`、`ArrayWidth`、`*sramszkB`、`Dataflow`、`Bandwidth` 等）。
 - **Topology 文件**：`topology --file layers.csv` 仿真多层工作负载（每行一层
@@ -34,6 +37,7 @@
 | `scale-os`    | os     | 16x16  | 256KiB | 4    | 64      | 输出驻留           |
 | `scale-is`    | is     | 16x16  | 256KiB | 4    | 64      | 输入驻留           |
 | `llm-decode`  | ws-os  | 32x16  | 512KiB | 2    | 128     | 类 GEMV decode     |
+| `llm-mtp-decode` | as-os | 32x32 | 1MiB | 2   | 256     | MTP decode（默认为 4 token） |
 | `llm-prefill` | ws     | 32x32  | 1MiB   | 2    | 256     | 大 M prefill       |
 
 ## 用法
@@ -44,6 +48,10 @@ systolic-scale presets
 
 # 一次仿真，立即得到性能
 systolic-scale gemm --preset llm-decode --m 1 --n 1024 --k 1024
+
+# MTP decode：token 数（= M）可配，省略 --m 时取模板的默认值（4）
+systolic-scale gemm --preset llm-mtp-decode --n 1024 --k 1024
+systolic-scale gemm --preset llm-mtp-decode --m 8 --n 1024 --k 1024
 
 # 覆盖模板中的任意参数
 systolic-scale gemm --preset scale-ws --height 32 --width 8 --sram-kb 512 \
@@ -84,9 +92,13 @@ python -m ramulator export my_config.py -o hbm3.yaml
 
 ## 模型说明
 
-- 计算时间按 tile 解析；DRAM 时间由仿真给出。
-- `ws-os` 在整个 `M` 循环中固定权重 tile，因此权重流量相比纯 `ws` 下降约
-  `M` 方向 tile 数倍。
+- 计算时间 = demand 矩阵行数（每行一拍）；DRAM 时间由仿真给出。
+  `compute cycles` 按 SCALE-Sim 惯例报最后一行的 0 基下标（即其
+  `Total Cycles`）。
+- 混合数据流的差别来自**算子驻留**：`ws` 不固定任何算子，`ws-os` 固定 filter，
+  `ws-is` 两者都固定，`is` 与 `as-os` 固定激活，且 `as-os` 还让部分和留在阵列。
+  被固定的行只取一次、不占片上缓冲容量，因此只有在工作集超过 SRAM 时才体现为
+  DRAM 流量差异。
 - 输出在最后一次性写回（`M*N*elem_bytes`）。
 
 ## 许可证

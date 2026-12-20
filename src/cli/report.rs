@@ -54,7 +54,7 @@ struct Totals {
     total_time_ns: f64,
     dram_read_bytes: u64,
     dram_write_bytes: u64,
-    compute_utilization: f64,
+    overall_utilization: f64,
     bandwidth_utilization: f64,
     achieved_gops: f64,
 }
@@ -106,7 +106,7 @@ pub(crate) fn report_topology(
         total_time_ns: time_ns,
         dram_read_bytes: reads,
         dram_write_bytes: writes,
-        compute_utilization: if cycles == 0 || peak == 0.0 {
+        overall_utilization: if cycles == 0 || peak == 0.0 {
             0.0
         } else {
             macs as f64 / (cycles as f64 * peak)
@@ -177,11 +177,11 @@ pub(crate) fn report_topology(
         t.achieved_gops
     );
     println!(
-        "  MACs {}  DRAM {} B read / {} B write  compute {:.1}%  bandwidth {:.1}%",
+        "  MACs {}  DRAM {} B read / {} B write  overall {:.1}%  bandwidth {:.1}%",
         t.macs,
         t.dram_read_bytes,
         t.dram_write_bytes,
-        t.compute_utilization * 100.0,
+        t.overall_utilization * 100.0,
         t.bandwidth_utilization * 100.0
     );
     ExitCode::SUCCESS
@@ -189,18 +189,19 @@ pub(crate) fn report_topology(
 
 pub(crate) fn print_presets() {
     println!(
-        "{:<14} {:<7} {:>7} {:>10} {:>6} {:>8}  DESCRIPTION",
-        "NAME", "FLOW", "ARRAY", "SRAM(KiB)", "ELEM", "B/CYCLE"
+        "{:<14} {:<7} {:>7} {:>10} {:>6} {:>8} {:>6}  DESCRIPTION",
+        "NAME", "FLOW", "ARRAY", "SRAM(KiB)", "ELEM", "B/CYCLE", "TOKENS"
     );
     for p in PRESETS {
         println!(
-            "{:<14} {:<7} {:>7} {:>10} {:>6} {:>8}  {}",
+            "{:<14} {:<7} {:>7} {:>10} {:>6} {:>8} {:>6}  {}",
             p.name,
             p.dataflow.as_str(),
             format!("{}x{}", p.height, p.width),
             p.sram_kb,
             p.elem_bytes,
             p.bytes_per_cycle,
+            p.tokens.map_or("-".to_string(), |t| t.to_string()),
             p.description
         );
     }
