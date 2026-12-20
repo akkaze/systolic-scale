@@ -110,6 +110,49 @@ decode: Decode (GEMV) M=1 {
 这正是 decode 场景的关键：`M = 1`（或很小）、`K` 与 `N` 很大，瓶颈是权重带宽，
 激活值很小、应当常驻，输出必须原地累加。
 
+### 分块循环
+
+设 `M` 按 `B_M` 分块（对应 `B_M` 个 PE 或 `B_M` 行累加器），`K` 按 `B_K` 分块：
+
+```c
+for (m0 = 0; m0 < M; m0 += BM) {            // 输出 tile
+    float acc[BM] = {0};                    // OS：累加器驻留寄存器
+    for (k0 = 0; k0 < K; k0 += BK) {
+        load x_tile[BK]  from SRAM;         // AS：x 已在 SRAM，只读一次
+        load w_tile[BM][BK] stream;         // 权重流式
+        broadcast x_tile to BM lanes;       // ★ 广播
+        for (kk = 0; kk < BK; ++kk)
+            for (j = 0; j < BM; ++j)
+                acc[j] += w_tile[j][kk] * x_tile[kk];
+    }
+    store y[m0 : m0+BM] = acc;
+}
+```
+
+`acc[]` 跨 `k0` 循环存活，因此 K 分块不产生 partial-sum 往返；模拟器按
+`B_K = ⌊SRAM 预算 / (阵列宽度 × 元素字节)⌋` 选取 `B_K` 并截断到 `K`。
+
+### 广播
+
+广播发生在 `broadcast` 那一行：`x_tile[kk]` 是一个标量，要同时进入 `B_M`
+条乘加通道，信号流是「1 → `B_M`」的扇出，硬件上是一条广播总线或组播 NoC。
+
+```d2
+direction: right
+
+scalar: "x_tile[kk] 标量"
+bus: 广播总线\n(1 → B_M)
+lanes: B_M 条 MAC 通道
+w: "w_tile[j][kk]"
+acc: "acc[j] 累加器"
+out: "y[m0 : m0+B_M]"
+
+scalar -> bus -> lanes: 扇出
+w -> lanes: 每 lane 独立
+lanes -> acc: 原地累加
+acc -> out: K 循环结束后写回
+```
+
 ## WS-OS：权重驻留 + 输出驻留
 
 ```d2
