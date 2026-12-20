@@ -1,5 +1,4 @@
-//! Tile-level simulator that drives Ramulator 2.1 through its interactive
-//! (cycle-by-cycle) interface — no memory traces are used.
+//! Tile-level simulator that drives Ramulator 2.1 cycle by cycle.
 
 use std::collections::HashMap;
 
