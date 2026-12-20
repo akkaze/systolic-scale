@@ -11,7 +11,7 @@ homepage = "https://akkaze.github.io/systolic-scale/"
 documentation = "https://docs.rs/systolic-scale"
 readme = "README.md"
 keywords = ["systolic-array", "simulator", "dram", "accelerator", "scale"]
-categories = ["simulation", "hardware", "science"]
+categories = ["simulation", "science"]
 exclude = ["docs/", "site/", ".github/"]
 
 [lib]
