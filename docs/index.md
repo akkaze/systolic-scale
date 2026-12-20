@@ -82,9 +82,13 @@ dram: configs/ddr4_2400.yaml {
 }
 ```
 
-## 关键特性- **无 trace**：完全是交互式请求注入，没有 trace 文件或回放。
-- **四种数据流**：`ws`、`os`、`is`，以及为 LLM decode 设计的混合 `ws-os`。
+## 关键特性
+
+- **无 trace**：完全是交互式请求注入，没有 trace 文件或回放。
+- **七种数据流**：`ws`、`os`、`is`，以及 `ws-os`、`as-os`（LLM decode）、
+  `rs`（行驻留）、`ws-is`（双驻留）。
 - **模板化架构**：每种架构是一组可覆盖的参数（阵列尺寸、SRAM、元素位宽、带宽）。
+- **拓扑文件**：`topology --file layers.csv` 一次仿真多层工作负载。
 - **一次出结果**：`simulate(&cfg, gemm)` 或 `systolic-scale gemm ...`。
 
 ## 快速开始

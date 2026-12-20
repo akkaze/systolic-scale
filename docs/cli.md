@@ -52,6 +52,70 @@ systolic-scale gemm --scale-config configs/scale_example.cfg --m 1 --n 1024 --k 
 systolic-scale gemm --preset llm-decode --m 1 --n 1024 --k 1024 --json
 ```
 
+## topology：多层工作负载
+
+`topology` 子命令读取一份 CSV，每行一层 GEMM，共享同一套架构参数：
+
+```csv
+layer,m,n,k
+fc1,512,512,512
+fc2,512,512,512
+projection,1,1024,1024
+```
+
+- 表头可省略；空行与 `#` 注释被忽略；
+- 维度列必须是正整数，可选第 5 列 `N:M` 稀疏度（当前仅解析，不改变计算量）。
+
+```bash
+systolic-scale topology --preset llm-decode --file configs/topology_example.csv
+```
+
+输出每层的周期/时间/GOPS，以及总周期、总 MAC、DRAM 流量与整体利用率。
+
+```d2
+rows: topology.csv {
+  grid-rows: 1
+  grid-columns: 3
+  grid-gap: 18
+
+  fc1: "fc1\n512×512×512"
+  fc2: "fc2\n512×512×512"
+  proj: "projection\n1×1024×1024"
+}
+```
+
+经过 `topology` 子命令后，每层使用同一份架构参数独立仿真，再把计数相加：
+
+```d2
+direction: right
+
+topo: 拓扑层 {
+  l1: fc1
+  l2: fc2
+  l3: projection
+}
+
+runs: 逐层仿真 {
+  r1: 仿真 1
+  r2: 仿真 2
+  r3: 仿真 3
+}
+
+agg: 汇总 {
+  style.fill: "#ccfbf1"
+  style.stroke: "#0d9488"
+  style.font-color: "#134e4a"
+  t: 总周期 / 总 MAC / 总流量
+}
+
+topo.l1 -> runs.r1
+topo.l2 -> runs.r2
+topo.l3 -> runs.r3
+runs.r1 -> agg
+runs.r2 -> agg
+runs.r3 -> agg
+```
+
 ## .cfg 配置兼容
 
 `--scale-config` 直接读取 `.cfg`，识别以下键（其余键忽略）：

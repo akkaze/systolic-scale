@@ -27,6 +27,8 @@ external binaries.
 - **`.cfg` compatible**: `--scale-config my.cfg` reuses an existing INI
   configuration (`ArrayHeight`, `ArrayWidth`, `*sramszkB`, `Dataflow`,
   `Bandwidth`, …).
+- **Topology files**: `topology --file layers.csv` simulates a multi-layer
+  workload (one GEMM per row) and aggregates per-layer results.
 
 ## Architecture templates
 

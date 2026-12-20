@@ -153,6 +153,45 @@ lanes -> acc: 原地累加
 acc -> out: K 循环结束后写回
 ```
 
+口径展开到端口后，广播总线是一个 `1 → B_M` 的组播：
+
+```d2
+direction: right
+
+src: "x_tile[kk]"
+bus: 广播总线 {
+  p0: p0
+  p1: p1
+  p2: "p2 …"
+  p3: "p{B_M-1}"
+}
+
+lanes: MAC 通道 {
+  l0: "lane 0"
+  l1: "lane 1"
+  l2: "…"
+  l3: "lane B_M-1"
+}
+
+acc: 累加器 {
+  a0: acc[0]
+  a1: acc[1]
+  a2: "…"
+  a3: "acc[B_M-1]"
+}
+
+src -> bus.p0
+bus.p0 -> lanes.l0
+bus.p1 -> lanes.l1
+bus.p2 -> lanes.l2
+bus.p3 -> lanes.l3
+
+lanes.l0 -> acc.a0
+lanes.l1 -> acc.a1
+lanes.l2 -> acc.a2
+lanes.l3 -> acc.a3
+```
+
 ## WS-OS：权重驻留 + 输出驻留
 
 ```d2

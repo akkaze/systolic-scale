@@ -21,6 +21,8 @@
   计算利用率、带宽利用率、GOPS。
 - **兼容 `.cfg` 配置**：`--scale-config my.cfg` 可直接复用现有 INI 配置
   （`ArrayHeight`、`ArrayWidth`、`*sramszkB`、`Dataflow`、`Bandwidth` 等）。
+- **Topology 文件**：`topology --file layers.csv` 仿真多层工作负载（每行一层
+  GEMM），并汇总每层与整体结果。
 
 ## 架构模板
 

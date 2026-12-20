@@ -12,7 +12,7 @@ pub(crate) const DEFAULT_DRAM: &str = "configs/ddr4_2400.yaml";
 #[command(
     name = "systolic-scale",
     version,
-    about = "Systolic-array accelerator simulator (SCALE-style) with a cycle-accurate DRAM backend"
+    about = "Systolic-array accelerator simulator with a cycle-accurate DRAM backend"
 )]
 pub struct Cli {
     #[command(subcommand)]
@@ -62,6 +62,14 @@ pub(crate) enum Cmd {
         #[arg(long, default_value_t = 0)]
         padding: usize,
     },
+    /// Simulate a multi-layer topology file (CSV: name, M, N, K per row).
+    Topology {
+        #[command(flatten)]
+        common: Common,
+        /// Topology CSV file.
+        #[arg(long)]
+        file: PathBuf,
+    },
     /// List the built-in architecture templates.
     Presets,
 }
@@ -71,7 +79,7 @@ pub(crate) struct Common {
     /// Architecture template (see `presets`). Every field below overrides it.
     #[arg(long, conflicts_with = "scale_config")]
     preset: Option<String>,
-    /// SCALE-Sim `.cfg` file to use as the base configuration.
+    /// `.cfg` (INI) file to use as the base configuration.
     #[arg(long, conflicts_with = "preset")]
     scale_config: Option<PathBuf>,
     /// Ramulator 2.1 YAML configuration.
@@ -81,7 +89,7 @@ pub(crate) struct Common {
     height: Option<usize>,
     #[arg(long)]
     width: Option<usize>,
-    /// Dataflow: ws | os | is | ws-os | as-os.
+    /// Dataflow: ws | os | is | ws-os | as-os | rs | ws-is.
     #[arg(long)]
     dataflow: Option<String>,
     /// On-chip buffer size in KiB.
