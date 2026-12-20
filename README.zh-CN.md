@@ -19,6 +19,8 @@
   按周期推进、完成项即时回收；剩余延迟体现为 stall 周期。
 - **输出**：周期数（计算/停顿/总计）、时间、DRAM 字节与请求数、SRAM 命中率、
   计算利用率、带宽利用率、GOPS。
+- **兼容 SCALE-Sim `.cfg`**：`--scale-config my.cfg` 可直接复用现有 SCALE-Sim
+  配置（`ArrayHeight`、`ArrayWidth`、`*sramszkB`、`Dataflow`、`Bandwidth` 等）。
 
 ## 架构模板
 

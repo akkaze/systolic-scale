@@ -2,7 +2,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Args, Parser, Subcommand};
-use systolic_scale::{ArchPreset, Conv2d, Gemm, SimConfig, PRESETS};
+use systolic_scale::{ArchPreset, Conv2d, Gemm, ScaleIni, SimConfig, PRESETS};
 
 const DEFAULT_DRAM: &str = "configs/ddr4_2400.yaml";
 
@@ -67,8 +67,11 @@ enum Cmd {
 #[derive(Args)]
 struct Common {
     /// Architecture template (see `presets`). Every field below overrides it.
-    #[arg(long)]
+    #[arg(long, conflicts_with = "scale_config")]
     preset: Option<String>,
+    /// SCALE-Sim `.cfg` file to use as the base configuration.
+    #[arg(long, conflicts_with = "preset")]
+    scale_config: Option<PathBuf>,
     /// Ramulator 2.1 YAML configuration.
     #[arg(long)]
     dram: Option<PathBuf>,
@@ -99,20 +102,24 @@ struct Common {
 impl Common {
     fn into_config(self) -> Result<(SimConfig, bool), String> {
         let dram = self.dram.unwrap_or_else(|| PathBuf::from(DEFAULT_DRAM));
-        let mut cfg = match &self.preset {
-            Some(name) => {
-                let t = ArchPreset::get(name).ok_or_else(|| {
-                    format!(
-                        "unknown preset `{name}` (available: {})",
-                        ArchPreset::names()
-                    )
-                })?;
-                t.to_config(dram)
-            }
-            None => {
-                let mut c = SimConfig::default();
-                c.memory.dram_config = dram;
-                c
+        let mut cfg = if let Some(path) = &self.scale_config {
+            ScaleIni::from_file(path)?.to_config(dram)
+        } else {
+            match &self.preset {
+                Some(name) => {
+                    let t = ArchPreset::get(name).ok_or_else(|| {
+                        format!(
+                            "unknown preset `{name}` (available: {})",
+                            ArchPreset::names()
+                        )
+                    })?;
+                    t.to_config(dram)
+                }
+                None => {
+                    let mut c = SimConfig::default();
+                    c.memory.dram_config = dram;
+                    c
+                }
             }
         };
 

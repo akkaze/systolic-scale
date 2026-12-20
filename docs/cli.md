@@ -15,6 +15,7 @@ systolic-scale <COMMAND>
 | 参数              | 默认值                    | 说明                               |
 |-------------------|---------------------------|------------------------------------|
 | `--preset`        | 无                        | 架构模板名（见 `presets`）          |
+| `--scale-config`  | 无                        | SCALE-Sim `.cfg`，作为配置基线      |
 | `--dram`          | `configs/ddr4_2400.yaml`  | Ramulator YAML 配置                |
 | `--height`        | 模板值 / 16               | 阵列行数                           |
 | `--width`         | 模板值 / 16               | 阵列列数                           |
@@ -44,9 +45,27 @@ systolic-scale gemm --preset scale-ws \
 # 卷积：56x56x64，3x3 卷积核，64 个输出通道
 systolic-scale conv --h 56 --w 56 --c 64 --k 64 --r 3 --s 3
 
+# 使用 SCALE-Sim 配置（INI）
+systolic-scale gemm --scale-config configs/scale_example.cfg --m 1 --n 1024 --k 1024
+
 # JSON 结果（便于脚本处理）
 systolic-scale gemm --preset llm-decode --m 1 --n 1024 --k 1024 --json
 ```
+
+## SCALE-Sim 配置兼容
+
+`--scale-config` 直接读取 SCALE-Sim 的 `.cfg`，识别以下键（其余键忽略）：
+
+| 段 | 键 | 作用 |
+|----|----|------|
+| `[general]` | `run_name` | 运行名（仅展示） |
+| `[architecture_presets]` | `ArrayHeight` / `ArrayWidth` | 阵列尺寸 |
+| `[architecture_presets]` | `ifmapsramszkB` / `filtersramszkB` | 求和后作为单一 SRAM 容量 |
+| `[architecture_presets]` | `Dataflow` | `ws` / `os` / `is` / `ws-os` |
+| `[architecture_presets]` | `Bandwidth` | `InterfaceBandwidth = USER` 时的带宽 |
+| `[run_presets]` | `UseRamulatorTrace` | 本工具始终使用 Ramulator，仅记录 |
+
+`--scale-config` 与 `--preset` 互斥；显式参数仍然优先。
 
 ## JSON 字段
 

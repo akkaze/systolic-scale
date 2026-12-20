@@ -23,6 +23,9 @@ external binaries.
   as stall cycles.
 - **Outputs**: cycles (compute / stall / total), time, DRAM bytes and requests,
   SRAM hit rate, compute utilization, bandwidth utilization, GOPS.
+- **SCALE-Sim `.cfg` compatible**: `--scale-config my.cfg` reuses an existing
+  SCALE-Sim configuration (`ArrayHeight`, `ArrayWidth`, `*sramszkB`, `Dataflow`,
+  `Bandwidth`, …).
 
 ## Architecture templates
 

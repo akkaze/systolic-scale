@@ -32,11 +32,13 @@
 
 mod cache;
 pub mod config;
+pub mod scale_config;
 mod sim;
 pub mod stats;
 pub mod workload;
 
 pub use config::{ArchPreset, ArrayConfig, Dataflow, MemoryConfig, SimConfig, PRESETS};
+pub use scale_config::ScaleIni;
 pub use sim::{Error, Simulator};
 pub use stats::Stats;
 pub use workload::{Conv2d, Gemm};
