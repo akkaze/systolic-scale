@@ -1,5 +1,39 @@
 # 设计
 
+## 源码结构
+
+模块边界与 SCALE-Sim 的 `compute/`、`memory/` 布局对应，每种数据流、每个存储部件
+各自独立成文件：
+
+```text
+src/
+  lib.rs            一次仿真入口 simulate() / 公共类型导出
+  main.rs           二进制薄壳 → cli::run()
+  cli/
+    mod.rs          子命令分发
+    args.rs         clap 参数与配置解析（模板 / SCALE cfg / 覆盖）
+    report.rs       文本与 JSON 输出
+  config/
+    mod.rs          ArrayConfig / MemoryConfig / SimConfig
+    dataflow.rs     数据流枚举与解析
+    presets.rs      参数化架构模板
+    scale_ini.rs    SCALE-Sim .cfg 兼容读取
+  sim/
+    mod.rs          对外导出 Simulator
+    engine.rs       tile 调度与周期记账
+    tile.rs         tile 几何与标签
+    compute/        每种数据流一个文件（同 SCALE-Sim compute/）
+      ws.rs / os.rs / is.rs / ws_os.rs / as_os.rs
+    memory/         存储部件（同 SCALE-Sim memory/）
+      dram.rs           Ramulator 交互式驱动
+      scratchpad.rs     片上双缓冲暂存（LRU）
+      read_buffer.rs    读请求计数
+      write_buffer.rs   写请求计数
+  stats/mod.rs      统计与派生指标
+  workload/
+    gemm.rs / conv.rs 工作负载描述
+```
+
 ## 周期记账
 
 每个输出 tile 的计算时间是解析的（SCALE-Sim 风格），内存时间由 Ramulator 给出。

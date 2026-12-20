@@ -1,30 +1,8 @@
-//! Workload descriptions (GEMM and convolution lowered to GEMM).
+//! 2-D convolution, lowered to GEMM through im2col.
 
-/// A dense matrix multiply `C[M,N] += A[M,K] * B[K,N]`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Gemm {
-    pub m: usize,
-    pub n: usize,
-    pub k: usize,
-}
+use super::Gemm;
 
-impl Gemm {
-    pub fn new(m: usize, n: usize, k: usize) -> Self {
-        Self { m, n, k }
-    }
-
-    /// Multiply-accumulate operations.
-    pub fn macs(&self) -> u64 {
-        self.m as u64 * self.n as u64 * self.k as u64
-    }
-
-    /// Arithmetic operations (one MAC = 2 ops).
-    pub fn ops(&self) -> u64 {
-        2 * self.macs()
-    }
-}
-
-/// A 2-D convolution, lowered to GEMM through im2col.
+/// A 2-D convolution.
 #[derive(Debug, Clone, Copy)]
 pub struct Conv2d {
     /// Input height.
@@ -79,12 +57,5 @@ mod tests {
         assert_eq!(g.m, 56 * 56);
         assert_eq!(g.n, 64);
         assert_eq!(g.k, 64 * 3 * 3);
-    }
-
-    #[test]
-    fn gemm_counts() {
-        let g = Gemm::new(4, 8, 16);
-        assert_eq!(g.macs(), 512);
-        assert_eq!(g.ops(), 1024);
     }
 }

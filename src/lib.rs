@@ -13,6 +13,12 @@
 //! `double_buffer` enabled, the next tile's fetch overlaps the current tile's
 //! compute; the remaining DRAM latency shows up as stall cycles.
 //!
+//! Five dataflows are supported: `ws`, `os`, `is`, `ws-os` and **`as-os`**
+//! (activations pinned in the array, partial sums accumulated in place), which
+//! maps LLM **decode**'s GEMV-like shape well. Architectures are **templates**:
+//! see [`PRESETS`] / [`ArchPreset`] for parameterised defaults that can be
+//! overridden field by field.
+//!
 //! [Ramulator 2.1]: https://github.com/CMU-SAFARI/ramulator2
 //!
 //! ## Example
@@ -30,15 +36,13 @@
 //! # Ok::<(), systolic_scale::Error>(())
 //! ```
 
-mod cache;
+pub mod cli;
 pub mod config;
-pub mod scale_config;
-mod sim;
+pub mod sim;
 pub mod stats;
 pub mod workload;
 
-pub use config::{ArchPreset, ArrayConfig, Dataflow, MemoryConfig, SimConfig, PRESETS};
-pub use scale_config::ScaleIni;
+pub use config::{ArchPreset, ArrayConfig, Dataflow, MemoryConfig, ScaleIni, SimConfig, PRESETS};
 pub use sim::{Error, Simulator};
 pub use stats::Stats;
 pub use workload::{Conv2d, Gemm};

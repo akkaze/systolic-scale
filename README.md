@@ -13,9 +13,10 @@ external binaries.
 
 - **Array**: `height x width` MAC array, tile-level timing
   (`k_len + (m_len-1) + (n_len-1)` cycles per output tile).
-- **Dataflows**: `ws`, `os`, `is`, and the hybrid **`ws-os`** — weights pinned in
-  the PEs, partial sums accumulated in place — which maps LLM **decode**
-  (GEMV-like, small `M`, large `K`/`N`) well.
+- **Dataflows**: `ws`, `os`, `is`, and the hybrid **`as-os`** (activations pinned
+  in the array, partial sums accumulated in place) — the natural mapping for
+  LLM **decode** (GEMV-like, small `M`, large `K`/`N`). `ws-os` is also
+  available for batched decode.
 - **On-chip buffer**: byte-capacity LRU, per-dataflow residency rules.
 - **Off-chip memory**: every operand tile that misses the buffer is injected
   into Ramulator one request at a time; the memory system is ticked cycle by
@@ -37,7 +38,7 @@ field:
 | `scale-ws`    | ws    | 16x16  | 256KiB| 4    | 64      | SCALE-Sim baseline  |
 | `scale-os`    | os    | 16x16  | 256KiB| 4    | 64      | output stationary   |
 | `scale-is`    | is    | 16x16  | 256KiB| 4    | 64      | input stationary    |
-| `llm-decode`  | ws-os | 32x16  | 512KiB| 2    | 128     | GEMV-like decode    |
+| `llm-decode`  | as-os | 32x16  | 512KiB| 2    | 128     | GEMV-like decode    |
 | `llm-prefill` | ws    | 32x32  | 1MiB  | 2    | 256     | large-M prefill     |
 
 ## Usage

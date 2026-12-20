@@ -3,12 +3,13 @@
 
 use std::collections::HashMap;
 
-use ramulator::Ramulator;
-
-use crate::cache::LruBytes;
-use crate::config::{Dataflow, SimConfig};
+use crate::config::SimConfig;
 use crate::stats::Stats;
 use crate::workload::Gemm;
+
+use super::compute::{for_dataflow, AccMode, Compute, Dims};
+use super::memory::{Dram, ReadBuffer, Scratchpad, WriteBuffer};
+use super::tile::{encode, Tile, TAG_OUTPUT, TAG_PARTIAL};
 
 /// Errors raised while running a simulation.
 #[derive(Debug)]
@@ -28,52 +29,6 @@ impl std::fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
-/// Tag used for the final write-back of `C`.
-const TAG_OUTPUT: u64 = u64::MAX;
-
-#[derive(Debug, Clone, Copy)]
-struct Tile {
-    /// Tag identifying this tile's in-flight requests.
-    id: u64,
-    m_len: usize,
-    n_len: usize,
-    k_len: usize,
-    /// Cache keys for the A and B operands.
-    a_key: u64,
-    b_key: u64,
-}
-
-fn encode(kind: u64, i: usize, j: usize) -> u64 {
-    (kind << 48) | ((i as u64) << 24) | (j as u64)
-}
-
-/// How an operand tile reaches the array.
-#[derive(Clone, Copy)]
-enum AccMode {
-    /// Held inside the array across an outer loop.
-    Pinned,
-    /// Cached in the on-chip buffer with LRU replacement.
-    Cached,
-    /// Re-read from DRAM for every tile.
-    Streamed,
-}
-
-impl AccMode {
-    /// `(A, B)` access modes for a dataflow.
-    fn of(df: Dataflow) -> (AccMode, AccMode) {
-        match df {
-            // Weights are stationary only within one output tile.
-            Dataflow::Ws => (AccMode::Cached, AccMode::Streamed),
-            // Everything streams; the accumulator is what stays put.
-            Dataflow::Os => (AccMode::Streamed, AccMode::Streamed),
-            // Activations pinned across the N loop.
-            Dataflow::Is => (AccMode::Pinned, AccMode::Cached),
-            // Weights pinned across the M loop.
-            Dataflow::WsOs => (AccMode::Cached, AccMode::Pinned),
-        }
-    }
-}
-
 fn div_ceil(a: usize, b: usize) -> usize {
     if b == 0 {
         0
@@ -86,17 +41,16 @@ fn div_ceil(a: usize, b: usize) -> usize {
 pub struct Simulator {
     cfg: SimConfig,
     gemm: Gemm,
-    ram: Ramulator,
-    tx_bytes: u64,
-    cache: LruBytes,
-    next_req: i32,
-    ticks: u64,
-    pending: HashMap<i32, u64>,
-    outstanding: HashMap<u64, u64>,
+    /// Dataflow scheduling policy (one module per dataflow).
+    policy: &'static dyn Compute,
+    dram: Dram,
+    scratchpad: Scratchpad,
+    read_buffer: ReadBuffer,
+    write_buffer: WriteBuffer,
     addr_of: HashMap<u64, i64>,
     next_addr: i64,
-    /// Operand tile currently pinned in the array (IS: activations, WS-OS:
-    /// weights).
+    /// Operand tile currently pinned in the array (IS/AS-OS: activations,
+    /// WS-OS: weights).
     pinned_operand: Option<u64>,
     stats: Stats,
 }
@@ -110,13 +64,7 @@ impl Simulator {
             .dram_config
             .to_str()
             .ok_or_else(|| Error::Dram("dram_config path is not valid UTF-8".into()))?;
-        let ram = Ramulator::from_file(path)
-            .ok_or_else(|| Error::Dram(format!("failed to load DRAM config `{path}`")))?;
-
-        let tx_bytes = ram.tx_bytes();
-        if tx_bytes <= 0 {
-            return Err(Error::Dram("Ramulator reported an invalid transaction size".into()));
-        }
+        let dram = Dram::open(path)?;
 
         let stats = Stats {
             m: gemm.m,
@@ -144,15 +92,13 @@ impl Simulator {
         };
 
         Ok(Self {
-            cache: LruBytes::new((cfg.memory.sram_kb * 1024) as u64),
+            scratchpad: Scratchpad::new((cfg.memory.sram_kb * 1024) as u64),
+            policy: for_dataflow(cfg.array.dataflow),
             cfg,
             gemm,
-            ram,
-            tx_bytes: tx_bytes as u64,
-            next_req: 0,
-            ticks: 0,
-            pending: HashMap::new(),
-            outstanding: HashMap::new(),
+            dram,
+            read_buffer: ReadBuffer::default(),
+            write_buffer: WriteBuffer::default(),
             addr_of: HashMap::new(),
             next_addr: 0,
             pinned_operand: None,
@@ -168,7 +114,7 @@ impl Simulator {
         self.stats.ops = self.gemm.ops();
 
         if tiles.is_empty() {
-            self.stats.finalize(self.cfg.memory.bytes_per_cycle, self.ram.tck_ns());
+            self.stats.finalize(self.cfg.memory.bytes_per_cycle, self.dram.tck_ns());
             return Ok(self.stats);
         }
 
@@ -193,38 +139,41 @@ impl Simulator {
                 self.wait(tile.id)?;
                 self.compute(*tile);
             }
+
+            // Without output-stationary accumulation, partial sums have to
+            // leave the array after every K block (read-modify-write).
+            if !self.policy.output_stationary() {
+                self.store_partial(*tile)?;
+            }
         }
 
-        self.write_output()?;
-        self.wait(TAG_OUTPUT)?;
-        self.ram.finalize();
+        if self.policy.output_stationary() {
+            self.write_output()?;
+            self.wait(TAG_OUTPUT)?;
+        }
+        self.dram.finalize();
+
+        self.stats.dram_read_requests = self.read_buffer.requests;
+        self.stats.dram_read_bytes = self.read_buffer.bytes;
+        self.stats.dram_write_requests = self.write_buffer.requests;
+        self.stats.dram_write_bytes = self.write_buffer.bytes;
 
         self.stats
-            .finalize(self.cfg.memory.bytes_per_cycle, self.ram.tck_ns());
+            .finalize(self.cfg.memory.bytes_per_cycle, self.dram.tck_ns());
         Ok(self.stats)
     }
 
     /// Tiles per K block, bounded by the on-chip buffer.
     fn k_block(&self) -> usize {
         let sram = (self.cfg.memory.sram_kb * 1024) as u64;
-        let df = self.cfg.array.dataflow;
         let elem = self.cfg.memory.elem_bytes;
-        let per_k = match df {
-            // WS / WS-OS only keep activations in the buffer.
-            Dataflow::Ws | Dataflow::WsOs => (self.cfg.array.height * elem) as u64,
-            // IS pins activations in the array, so only weights use the buffer.
-            Dataflow::Is => (self.cfg.array.width * elem) as u64,
-            Dataflow::Os => ((self.cfg.array.height + self.cfg.array.width) * elem) as u64,
-        };
+        let per_k = self.policy.per_k_bytes(&self.cfg.array, elem);
         if per_k == 0 {
             return self.gemm.k.max(1);
         }
-        let mut budget = sram;
-        if df == Dataflow::Os {
-            // Output-stationary keeps an accumulator tile on chip.
-            let acc = (self.cfg.array.height * self.cfg.array.width * self.cfg.memory.elem_bytes) as u64;
-            budget = budget.saturating_sub(acc).max(per_k);
-        }
+        // Output-stationary policies may reserve space for the accumulator.
+        let acc = self.policy.accumulator_bytes(&self.cfg.array, elem);
+        let budget = sram.saturating_sub(acc).max(per_k);
         let kb = (budget / per_k).max(1) as usize;
         kb.min(self.gemm.k.max(1))
     }
@@ -236,41 +185,13 @@ impl Simulator {
         let m_tiles = div_ceil(self.gemm.m, h);
         let n_tiles = div_ceil(self.gemm.n, w);
         let k_tiles = div_ceil(self.gemm.k, kb);
-        let mut order = Vec::with_capacity(m_tiles * n_tiles * k_tiles);
-
-        // Loop order keeps the stationary operand resident:
-        //   WS / OS -> (k, n, m): B(k,n) reused across m
-        //   IS      -> (k, m, n): A(m,k) reused across n
-        //   WS-OS   -> (n, k, m): B(k,n) pinned in the array across m
-        match self.cfg.array.dataflow {
-            Dataflow::Is => {
-                for kt in 0..k_tiles {
-                    for mi in 0..m_tiles {
-                        for ni in 0..n_tiles {
-                            order.push((mi, ni, kt));
-                        }
-                    }
-                }
-            }
-            Dataflow::WsOs => {
-                for ni in 0..n_tiles {
-                    for kt in 0..k_tiles {
-                        for mi in 0..m_tiles {
-                            order.push((mi, ni, kt));
-                        }
-                    }
-                }
-            }
-            Dataflow::Ws | Dataflow::Os => {
-                for kt in 0..k_tiles {
-                    for ni in 0..n_tiles {
-                        for mi in 0..m_tiles {
-                            order.push((mi, ni, kt));
-                        }
-                    }
-                }
-            }
-        }
+        // The policy decides the loop order that keeps its stationary operand
+        // resident (see `sim::compute`).
+        let order = self.policy.order(Dims {
+            m_tiles,
+            n_tiles,
+            k_tiles,
+        });
 
         let mut tiles = Vec::with_capacity(order.len());
         for (mi, ni, kt) in order {
@@ -282,11 +203,13 @@ impl Simulator {
             let k_len = kb.min(self.gemm.k - k0);
             tiles.push(Tile {
                 id: encode(3, kt, (mi << 12) | ni),
+                kt,
                 m_len,
                 n_len,
                 k_len,
                 a_key: encode(1, mi, kt),
                 b_key: encode(2, kt, ni),
+                c_key: encode(4, mi, ni),
             });
         }
         tiles
@@ -307,7 +230,8 @@ impl Simulator {
         let a_bytes = tile.m_len as u64 * tile.k_len as u64 * self.elem();
         let b_bytes = tile.k_len as u64 * tile.n_len as u64 * self.elem();
 
-        let a_hit = self.operand_access(tile.a_key, a_bytes, AccMode::of(self.cfg.array.dataflow).0);
+        let (a_mode, b_mode) = self.policy.acc_modes();
+        let a_hit = self.operand_access(tile.a_key, a_bytes, a_mode);
         if a_hit {
             self.stats.sram_hits += 1;
         } else {
@@ -316,7 +240,7 @@ impl Simulator {
             self.issue(base, a_bytes, false, tile.id)?;
         }
 
-        let b_hit = self.operand_access(tile.b_key, b_bytes, AccMode::of(self.cfg.array.dataflow).1);
+        let b_hit = self.operand_access(tile.b_key, b_bytes, b_mode);
         if b_hit {
             self.stats.sram_hits += 1;
         } else {
@@ -334,7 +258,7 @@ impl Simulator {
                 self.pinned_operand = Some(key);
                 hit
             }
-            AccMode::Cached => self.cache.access(key, bytes),
+            AccMode::Cached => self.scratchpad.access(key, bytes),
             AccMode::Streamed => false,
         }
     }
@@ -358,6 +282,22 @@ impl Simulator {
         self.issue(base, bytes, true, TAG_OUTPUT)
     }
 
+    /// Write back one tile of partial sums (reading it first for `kt > 0`).
+    fn store_partial(&mut self, tile: Tile) -> Result<(), Error> {
+        let bytes = tile.m_len as u64 * tile.n_len as u64 * self.elem();
+        if bytes == 0 {
+            return Ok(());
+        }
+        let base = self.addr_for(tile.c_key, bytes);
+        let tag = tile.id | TAG_PARTIAL;
+        if tile.kt > 0 {
+            self.issue(base, bytes, false, tag)?;
+            self.wait(tag)?;
+        }
+        self.issue(base, bytes, true, tag)?;
+        self.wait(tag)
+    }
+
     fn addr_for(&mut self, key: u64, bytes: u64) -> i64 {
         if let Some(a) = self.addr_of.get(&key) {
             return *a;
@@ -370,67 +310,25 @@ impl Simulator {
     }
 
     fn issue(&mut self, base: i64, bytes: u64, is_write: bool, tag: u64) -> Result<(), Error> {
-        let tx = self.tx_bytes;
-        let requests = div_ceil(bytes as usize, tx as usize) as u64;
-        for i in 0..requests {
-            let addr = base + (i * tx) as i64;
-            let rid = self.next_req;
-            let mut spins = 0u32;
-            while !self.ram.send(rid, addr, is_write, tx as i32) {
-                self.tick();
-                self.stats.stall_cycles += 1;
-                spins += 1;
-                if spins > 10_000_000 {
-                    return Err(Error::Dram("request queue never accepted the request".into()));
-                }
-            }
-            self.next_req = self.next_req.wrapping_add(1);
-            self.pending.insert(rid, tag);
-            *self.outstanding.entry(tag).or_insert(0) += 1;
-            if is_write {
-                self.stats.dram_write_requests += 1;
-                self.stats.dram_write_bytes += tx;
-            } else {
-                self.stats.dram_read_requests += 1;
-                self.stats.dram_read_bytes += tx;
-            }
+        let issued = self.dram.issue(base, bytes, is_write, tag)?;
+        self.stats.stall_cycles += issued.stall_cycles;
+        let tx = self.dram.tx_bytes();
+        if is_write {
+            self.write_buffer.record(issued.requests, tx);
+        } else {
+            self.read_buffer.record(issued.requests, tx);
         }
         Ok(())
     }
 
     /// Block until every request tagged `tag` has completed, counting stalls.
     fn wait(&mut self, tag: u64) -> Result<(), Error> {
-        let mut spins = 0u64;
-        while self.outstanding.get(&tag).copied().unwrap_or(0) > 0 {
-            self.ram.tick();
-            self.ticks += 1;
-            self.drain();
-            self.stats.stall_cycles += 1;
-            spins += 1;
-            if spins > 200_000_000 {
-                return Err(Error::Dram("requests never completed".into()));
-            }
-        }
+        let stalls = self.dram.wait(tag)?;
+        self.stats.stall_cycles += stalls;
         Ok(())
     }
 
     fn tick(&mut self) {
-        self.ram.tick();
-        self.ticks += 1;
-        // Draining is comparatively expensive; sample it during long compute
-        // stretches instead of on every cycle.
-        if self.ticks % 8 == 0 && !self.pending.is_empty() {
-            self.drain();
-        }
-    }
-
-    fn drain(&mut self) {
-        for rid in self.ram.take_completions() {
-            if let Some(tag) = self.pending.remove(&rid) {
-                if let Some(c) = self.outstanding.get_mut(&tag) {
-                    *c = c.saturating_sub(1);
-                }
-            }
-        }
+        self.dram.tick();
     }
 }
