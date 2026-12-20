@@ -4,7 +4,7 @@
 
 一个脉动阵列（systolic array）加速器模拟器，后端使用
 [Ramulator 2.1] 做周期精确的 DRAM 建模。
-一次调用即完成仿真并直接给出性能，无需 trace 文件，也无需外部二进制。
+一次调用即完成仿真并直接给出性能，无需额外构建或串联外部程序。
 
 [Ramulator 2.1]: https://github.com/CMU-SAFARI/ramulator2
 

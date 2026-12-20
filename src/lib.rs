@@ -1,7 +1,7 @@
 //! # systolic-scale
 //!
 //! A systolic-array accelerator model whose off-chip memory is simulated
-//! cycle-accurately by [Ramulator 2.1]. No memory trace files are involved.
+//! cycle-accurately by [Ramulator 2.1].
 //!
 //! The array model is tile-level and analytic: a GEMM is
 //! blocked into `height x width` output tiles, each tile's compute time is

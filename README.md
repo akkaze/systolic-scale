@@ -4,8 +4,8 @@
 
 A systolic-array accelerator simulator with a **cycle-accurate
 DRAM backend** powered by [Ramulator 2.1] through its *interactive* interface.
-One call runs the simulation and returns performance — no trace files, no
-external binaries.
+One call runs the simulation and returns performance — no external binaries
+to build or wire up.
 
 [Ramulator 2.1]: https://github.com/CMU-SAFARI/ramulator2
 

@@ -16,7 +16,7 @@ pub(crate) struct Issued {
     pub(crate) stall_cycles: u64,
 }
 
-/// Cycle-accurate DRAM interface (no traces).
+/// Cycle-accurate DRAM interface.
 pub(crate) struct Dram {
     ram: Ramulator,
     tx_bytes: u64,
