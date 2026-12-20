@@ -65,6 +65,37 @@ let gemm = conv.to_gemm();   // im2col 展开
 let stats = simulate(&cfg, gemm)?;
 ```
 
+## 类型关系（UML + 端口）
+
+```d2
+SimConfig: {
+  shape: class
+  +array: ArrayConfig
+  +memory: MemoryConfig
+  +double_buffer: bool
+}
+
+Simulator: {
+  shape: class
+  -cfg: SimConfig
+  -policy: Compute
+  -dram: Dram
+  -scratchpad: Scratchpad
+  +run(): Stats
+}
+
+Stats: {
+  shape: class
+  +total_cycles: u64
+  +compute_utilization: f64
+  +bandwidth_utilization: f64
+}
+
+SimConfig.array -> Simulator.cfg: 几何/数据流
+SimConfig.memory -> Simulator.dram: DRAM 配置
+Simulator.run -> Stats: 返回
+```
+
 ## 统计
 
 ```rust

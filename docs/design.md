@@ -98,6 +98,22 @@ compute_cycles = k_len + (m_len - 1) + (n_len - 1)
 拆成若干请求，地址按 tile 顺序分配，保证不同 tile 不重叠。
 
 ```d2
+shape: sequence_diagram
+
+engine: 仿真引擎
+array: 脉动阵列
+dram: Ramulator (InteractiveMemory)
+
+engine -> dram: issue(tile_bytes, tag)
+dram -> dram: send(req) / tick()
+engine -> array: compute(k_len + fill)
+array -> engine: 计算结束
+dram -> engine: take_completions()
+engine -> engine: 仍有未完成 → stall_cycles++
+engine -> dram: wait(tag) 直到全部完成
+```
+
+```d2
 direction: right
 
 miss: tile 未命中 {

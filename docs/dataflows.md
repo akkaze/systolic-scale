@@ -148,6 +148,22 @@ h: 批量 GEMM (M>1) {
 调度顺序为 `(n, k, m)`：权重 tile 在 `m` 循环开始时取一次，`m` 内循环中固定在 PE。
 适合连续批处理（continuous batching）等 `M > 1` 的场景。
 
+## 五种数据流一览（grid）
+
+```d2
+flows: 数据流对比 {
+  grid-rows: 2
+  grid-columns: 3
+  grid-gap: 24
+
+  ws: WS\n权重驻留
+  os: OS\n输出驻留
+  is: IS\n输入驻留
+  wsos: WS-OS\n权重+输出驻留
+  asos: AS-OS\n激活+输出驻留 (decode)
+}
+```
+
 ## 模板一览
 
 | preset        | 数据流 | 阵列   | SRAM   | 元素 | B/cycle |

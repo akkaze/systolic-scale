@@ -69,9 +69,21 @@ dram.dev -> acc.sram: 完成回填
 acc.array -> host: Stats
 ```
 
-## 关键特性
+## DRAM 配置（`configs/ddr4_2400.yaml`）
 
-- **无 trace**：完全是交互式请求注入，没有 trace 文件或回放。
+```d2
+dram: configs/ddr4_2400.yaml {
+  shape: sql_table
+  frontend: string {constraint: External}
+  clock_ratio: int
+  dram: string {constraint: DDR4_8Gb_x8}
+  timing: string {constraint: DDR4_2400R}
+  channels: int
+  tck_ns: float
+}
+```
+
+## 关键特性- **无 trace**：完全是交互式请求注入，没有 trace 文件或回放。
 - **四种数据流**：`ws`、`os`、`is`，以及为 LLM decode 设计的混合 `ws-os`。
 - **模板化架构**：每种架构是一组可覆盖的参数（阵列尺寸、SRAM、元素位宽、带宽）。
 - **一次出结果**：`simulate(&cfg, gemm)` 或 `systolic-scale gemm ...`。
