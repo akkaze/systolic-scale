@@ -76,7 +76,7 @@ acc.array -> host: Stats
 - **带宽**：片上 bank / 集群 / 布局见[片上并行与张量布局](onchip-parallelism.md)，
   片外通道 / 交错粒度见[多通道并行与张量布局](memory-parallelism.md)。
 - **使用**：命令与旋钮见[命令行](cli.md)，程序接口见 [Rust API](api.md)。
-- **数字**：实测对比见[结果](results.md)，源码结构与周期记账见[设计](design.md)。
+- **曲线**：实测性能图见[结果](results.md)，源码结构与周期记账见[设计](design.md)。
 
 ## 关键特性
 

@@ -1,143 +1,94 @@
 # 结果
 
-> 本页是实测数字，复现命令在页尾；模型公式见[三种架构总览](implementations.md)。
+> 本页是实测曲线，复现命令在页尾；模型公式见[三种架构总览](implementations.md)。
 
-以下数据均由本仓库实测（`--release` 构建，结果是确定性的），DRAM 配置为
+所有数据由本仓库实测（`--release` 构建，结果是确定性的），DRAM 配置为
 `configs/ddr4_2400.yaml`：DDR4-2400、单通道、`tCK ≈ 0.833 ns`、事务大小 64 B。
+图的源文件在 `docs/figures/`，每个都渲染浅色与深色两份，跟随主题切换。
 
-## 小 GEMM
+## 小 GEMM：规模一过缓冲容量就掉崖
 
-16×16 阵列、fp32、256 KiB、64 B/cycle：
+16×16 阵列、fp32、256 KiB 片上缓冲、64 B/cycle，边长从 64 扫到 384：
 
-| 工作负载        | 总计周期 | 时间    | DRAM 读 | 计算利用率 | 吞吐    |
-|-----------------|----------|---------|---------|------------|---------|
-| 128×128×128     | 21 604   | 18.0 µs | 128 KB  | 37.9%      | 233.1 GOPS |
-| 256×256×256     | 395 060  | 329 µs  | 4.46 MB | 16.6%      | 102.0 GOPS |
+<figure class="fig">
+  <img class="fig-light" src="../assets/gemm-scale.svg" alt="16x16 fp32 阵列的整体利用率：边长到 224 见顶，256 掉到 1/3 并趴平">
+  <img class="fig-dark" src="../assets/gemm-scale-dark.svg" alt="16x16 fp32 阵列的整体利用率：边长到 224 见顶，256 掉到 1/3 并趴平">
+</figure>
 
-规模翻倍后利用率下降，说明在该配置下已经转为访存受限：stall 周期
-（317 749）远高于计算周期（77 311）。
+- **爬坡段**：工作集还装得下，小规模时阵列填不满的问题随边长增大而缓解。
+- **悬崖**：边长 256 时三个张量各占 256 KiB，正好等于缓冲容量，LRU 开始互相淘汰，
+  stall 周期反超 compute 四倍，利用率一夜回到 17%。
+- **趴平段**：再往上规模怎么涨，瓶颈都只剩 DRAM，加阵列或加频率都不能换回吞吐。
 
-## LLM decode：WS 与 WS-OS 对比
+## LLM decode：批大小换吞吐
 
-32×16 阵列、fp16、512 KiB、128 B/cycle，`N = K = 2048`，只改变批大小 `M` 与数据流：
+32×16、fp16、512 KiB、128 B/cycle，`N = K = 2048`，只改批大小 `M` 与数据流：
 
-| 数据流 | M  | DRAM 读 | stall 周期 | 总周期 | 带宽利用率 |
-|--------|----|---------|------------|--------|------------|
-| `ws`    | 1  | 8.4 MB  | 399 182    | 1 046 349 | 6.3% |
-| `ws-os` | 1  | 8.4 MB  | 399 182    | 1 046 349 | 6.3% |
-| `ws`    | 64 | 8.7 MB  | 257 676    | 1 420 939 | 5.0% |
-| `ws-os` | 64 | 8.7 MB  | 257 676    | 1 420 939 | 5.0% |
+<figure class="fig">
+  <img class="fig-light" src="../assets/decode-batch.svg" alt="decode 吞吐随批大小变化：M=64 见顶，M=128 顶满缓冲后掉头">
+  <img class="fig-dark" src="../assets/decode-batch-dark.svg" alt="decode 吞吐随批大小变化：M=64 见顶，M=128 顶满缓冲后掉头">
+</figure>
 
-结论：
+- **`M = 1` 时四条曲线几乎重合**：GEMV 形状下每个权重只服务一个激活，带宽被同一份
+  权重吃满，数据流之间的差别被淹没。
+- **批越大吞吐越高**：`M` 从 1 涨到 64，工作量涨 64 倍而总周期几乎不变，吞吐跟着涨
+  四十多倍——这就是连续批处理（continuous batching）的全部收益。
+- **`is` / `as-os` 提前封顶**：它们沿 `M` 折叠，`M` 一超过阵列宽度，每折都要把激活
+  重读一遍，吞吐停在一条水平线上。
+- **`M = 128` 集体掉头**：激活矩阵 128×2048 fp16 正好 512 KiB，顶满片上缓冲。
+- **`ws` 与 `ws-os` 两条曲线完全重合**：一个 fold 的权重 tile 只有 1 KiB，本来就装得下，
+  `ws` 在 fold 内已经复用了权重，再 pin 一份不省任何流量。驻留只在缓冲不够时才有用
+  （见下一节 16 KiB 的对比）。
 
-- **batch = 1 时两种数据流完全等价**：`M` 方向只有一次迭代，权重没有可复用的机会。
-- **batch = 64 时两者也等价**：512 KiB 的片上缓冲足以装下一个 fold 的权重 tile
-  （32×16 fp16 = 1 KiB），`ws` 骨架让 `M` 在 fold 内流过时权重本来就会被复用，一次
-  fold 只从 DRAM 取一次；`ws-os` 的 pin 在这个容量下不再额外省流量。
-- **驻留的收益取决于 tile 能否装进缓冲**：同一组命令把 `--sram-kb` 缩到 16 KiB
-  （见下节「七种数据流横评」），工作集约 192 KiB 而缓冲只有 16 KiB，`ws` 的权重
-  tile 被 LRU 反复淘汰，DRAM 读升到 8.2 MB，`ws-os` 才把它降到 2.1 MB。
-- **批量化的收益体现在吞吐而非总周期**：`M` 从 1 到 64，总周期只从 1.05 M 涨到
-  1.42 M（工作量涨 64 倍），吞吐从 9.6 升到 453.6 GOPS，这就是连续批处理
-  （continuous batching）decode 的收益来源。
+## 七种数据流：骨架定下界，驻留定量级
 
-## 七种数据流横评
+同一 GEMM 128×128×128、4×4 阵列、16 KiB 缓冲。工作集约 192 KiB，远大于缓冲，
+非驻留算子会被 LRU 反复淘汰重读：
 
-同一 GEMM（128×128×128）、同一阵列（4×4）、同一片上缓冲（16 KiB）、DDR4-2400。
-工作集约 192 KiB，远超 SRAM，因此非驻留操作数会被 LRU 淘汰后反复从 DRAM 重读，
-驻留策略的差异直接体现在 DRAM 流量与吞吐上：
+<figure class="fig">
+  <img class="fig-light" src="../assets/dataflow-bars.svg" alt="七种数据流的 compute 与 stall 拆分：ws 的 stall 占四倍，ws-is 几乎全是 compute">
+  <img class="fig-dark" src="../assets/dataflow-bars-dark.svg" alt="七种数据流的 compute 与 stall 拆分：ws 的 stall 占四倍，ws-is 几乎全是 compute">
+</figure>
 
-| 数据流  | 骨架 | compute | stall   | total   | DRAM 读 | DRAM 写 | util  | 吞吐     |
-|---------|------|---------|---------|---------|---------|---------|-------|----------|
-| `ws`    | ws   | 141 311 | 586 949 | 728 260 | 8.2 MB  | 64 KiB  | 18.0% | 6.9 GOPS |
-| `ws-os` | ws   | 141 311 | 129 656 | 270 967 | 2.1 MB  | 64 KiB  | 48.4% | 18.6 GOPS|
-| `ws-is` | ws   | 141 311 |   9 057 | 150 368 | 0.1 MB  | 64 KiB  | 87.2% | 33.5 GOPS|
-| `os`    | os   | 137 215 |  51 596 | 188 811 | 2.1 MB  | 64 KiB  | 69.4% | 26.7 GOPS|
-| `rs`    | os   | 137 215 |  51 596 | 188 811 | 2.1 MB  | 64 KiB  | 69.4% | 26.7 GOPS|
-| `is`    | is   | 141 311 |  46 740 | 188 051 | 2.1 MB  | 64 KiB  | 69.7% | 26.8 GOPS|
-| `as-os` | is   | 141 311 |  46 740 | 188 051 | 2.1 MB  | 64 KiB  | 69.7% | 26.8 GOPS|
+- **蓝色段几乎等长**：七种数据流只落在三套骨架上，compute 周期只差几千拍，也就是说
+  骨架决定计算下界，柱子的长短几乎全由等 DRAM 的橙色段决定。
+- **`ws` 最差**：什么都不 pin，权重 tile 在 `M` 循环里被反复淘汰，读流量是唯一数据的
+  64 倍，stall 是 compute 的四倍。
+- **`ws-os` 把读流量砍到 1/4，但仍慢于 `os` / `is`**：省下的是流量，骨架本身的
+  compute 周期并没有变。
+- **`ws-is` 是唯一把柱子几乎涂满蓝色的数据流**：激活与权重各读一次，几乎与访存无关，
+  吞吐接近计算上限。
+- **`os` / `rs`、`is` / `as-os` 两两重合**：在这个规模下多 pin 一个操作数不再减少流量。
 
-观察：
+## MTP decode：小 M 选沿 M 折叠的骨架
 
-- **`ws-is` 最优**：激活与权重都驻留阵列，各只从 DRAM 读一次（合计 128 KiB ≈ 0.1 MB），
-  几乎访存无关，stall 周期仅 9 k，整体利用率 87%、吞吐 33.5 GOPS，是唯一接近
-  计算上限的策略。
-- **`ws` 最差**：无操作数驻留，权重 tile 在 `M` 循环中被反复淘汰重读，DRAM 读
-  高达 8.2 MB（唯一数据的 64 倍），stall 是 compute 的 4 倍，利用率仅 18%。
-- **`ws-os` 居中**：固定权重后 DRAM 读从 8.2 MB 降到 2.1 MB，但 `ws` 骨架本身
-  compute 周期高于 `os`/`is`，所以总周期仍高于 `os`/`is`。
-- **`os` / `rs` / `is` / `as-os` 聚在 2.1 MB / 26–27 GOPS**：`os` 与 `is` 骨架
-  天然在 fold 内复用权重或激活，驻留与否对 DRAM 流量影响不大；`rs` 与 `os`、
-  `as-os` 与 `is` 只是多 pin 了一个操作数，在该规模下没有进一步省流量。
+MTP 的形状是 `M` 小、`N = K` 大。取 `N = K = 128`、16×16、fp16、16 KiB，扫描 `M`：
 
-这组数据说明：**当工作集远超片上缓冲时，驻留策略决定了访存量级，而骨架决定了
-计算周期下界；两者共同决定最终吞吐。**
+<figure class="fig">
+  <img class="fig-light" src="../assets/mtp-sweep.svg" alt="MTP decode 吞吐随 token 数变化：is/as-os 起点最高，M 增大后 os 反超">
+  <img class="fig-dark" src="../assets/mtp-sweep-dark.svg" alt="MTP decode 吞吐随 token 数变化：is/as-os 起点最高，M 增大后 os 反超">
+</figure>
 
-## MTP decode：小 M 形状
+- **`M` 小于阵列高度时，`is` / `as-os` 最快**：它们沿 `K × M` 折叠，`M` 只占一列，
+  `M` 翻倍不增加 compute 周期，起点就比 `ws` 高出一截。
+- **`M` 变大后 `os` 反超**：`is` 骨架的 stall 涨得更快，`os` 沿 `M` 折叠的 compute
+  优势开始兑现，两条线在 `M = 16` 附近交叉。
+- **三条线都近似直线上升**：多做 token 几乎不额外付周期，这是 MTP 相对逐 token
+  decode 的加速来源。
 
-MTP（multi-token prediction）decode 的 GEMM 形状是 `M` 小（一步预测的 token 数）、
-`N = K` 大（hidden dim）。这里取 `N = K = 128`、阵列 16×16、fp16、16 KiB SRAM、
-DDR4-2400，扫描 `M = 1 / 4 / 8`：
+## 混合精度：权重位宽直接换带宽
 
-| M | ws | os | is | ws-os | ws-is | as-os | rs |
-|---|----|----|----|-------|-------|-------|----|
-| 1 | 9.9 | 12.6 | **13.8** | 9.9 | 9.9 | **13.8** | 12.6 |
-| 4 | 36.9 | 48.6 | **52.8** | 36.9 | 36.9 | **52.8** | 48.6 |
-| 8 | 69.0 | 92.6 | **97.7** | 69.0 | 69.0 | **97.7** | 92.6 |
+同一 GEMM 64×64×64、16×16 阵列、16 KiB 缓冲、`ws`，只切 `--datapath`：
 
-（单位：GOPS）
+<figure class="fig">
+  <img class="fig-light" src="../assets/precision-bars.svg" alt="三种数据通路的 DRAM 读/写流量：写恒为 16 KiB，读随权重位宽缩小">
+  <img class="fig-dark" src="../assets/precision-bars-dark.svg" alt="三种数据通路的 DRAM 读/写流量：写恒为 16 KiB，读随权重位宽缩小">
+</figure>
 
-`M = 4`（`llm-mtp-decode` 模板的默认 token 数）的详细指标：
-
-| 数据流  | 骨架 | folds | compute | stall | total | DRAM 读 | util  | 吞吐     |
-|---------|------|-------|---------|-------|-------|---------|-------|----------|
-| `ws`    | ws   | 64    | 3 199   | 1 062 | 4 261 | 33 KiB  | 6.0%  | 36.9 GOPS|
-| `ws-os` | ws   | 64    | 3 199   | 1 062 | 4 261 | 33 KiB  | 6.0%  | 36.9 GOPS|
-| `ws-is` | ws   | 64    | 3 199   | 1 062 | 4 261 | 33 KiB  | 6.0%  | 36.9 GOPS|
-| `os`    | os   | 8     | 1 263   | 1 975 | 3 238 | 33 KiB  | 7.9%  | 48.6 GOPS|
-| `rs`    | os   | 8     | 1 263   | 1 975 | 3 238 | 33 KiB  | 7.9%  | 48.6 GOPS|
-| `is`    | is   | 8     | 1 391   | 1 588 | 2 979 | 33 KiB  | 8.6%  | 52.8 GOPS|
-| `as-os` | is   | 8     | 1 391   | 1 588 | 2 979 | 33 KiB  | 8.6%  | **52.8 GOPS** |
-
-观察：
-
-- **`is` / `as-os` 最优**：`is` 骨架沿 `K × M` 折叠，`M` 小到只占一个 fold，
-  因此只需 `ceil(K/H) = 8` 个 fold；compute 周期不随 `M` 增长（`M` 从 1→8，
-  compute 恒为 1 391）。
-- **`ws` 系列最差**：`ws` 骨架沿 `K × N` 折叠（两者都大），fold 数高达 64，
-  且 compute 周期随 `M` 增长（3 007 → 3 199 → 3 455），因为 `M` 方向的流需要
-  更多拍才能灌满阵列。
-- **驻留策略在该规模下不影响 DRAM**：工作集仅约 34 KiB，所有数据各读一次即 33 KiB，
-  pin 与否都省不了流量；此时瓶颈是骨架的 compute 效率，不是访存。
-- 吞吐随 `M` 近似线性增长（更多 token = 更多 MAC，而 compute 周期几乎不变），
-  说明 MTP 相比逐 token decode 有接近线性的加速。
-
-结论：**decode 形状（M ≪ H）下，选择沿 `M` 折叠的骨架（`is` / `as-os`）比驻留
-策略更重要；`as-os` 在保持最优 compute 的同时把激活与部分和固定在阵列内，是
-MTP decode 的自然选择。**
-
-## 混合精度数据通路：DRAM 流量对比
-
-同一 GEMM（64×64×64）、同一阵列（16×16）、同一片上缓冲（16 KiB）、`ws` 数据流，
-只切换 `--datapath`：
-
-| 数据通路 | 激活 (bit) | 权重 (bit) | 累加器 (bit) | DRAM 读 | DRAM 写 | 总周期 | 整体利用率 |
-|----------|-----------|-----------|-------------|---------|---------|--------|------------|
-| `fp32`      | 32 | 32 | 32 | 80 KB | 16 KB | 8 104 | 12.6% |
-| `fp16`      | 16 | 16 | 32 | 40 KB | 16 KB | 4 855 | 21.1% |
-| `fp16xint4` | 16 |  4 | 32 |  8 KB | 16 KB | 3 477 | 29.5% |
-
-观察：
-
-- **DRAM 写恒为 16 KB**：输出是累加器宽度（fp32 → 4 B/元素 × 64×64），
-  与激活/权重位宽无关。
-- **DRAM 读从 80 KB 降到 8 KB**：fp16xint4 的激活是 fp16（2 B）、权重是 int4
-  （0.5 B），权重矩阵相比 fp32 缩小到 1/8。
-- **总周期随读流量下降**：从 8 104 降到 3 477，整体利用率从 12.6% 升到 29.5%，
-  说明在该规模下访存是瓶颈，降低权重位宽直接收益。
-
-这组数据量化了 W4A16 量化对访存受限场景的收益：**权重位宽从 32 bit 降到 4 bit，
-读流量降到 1/10，吞吐提升约 2.3 倍。**
+- **写段一样长**：输出按累加器宽度（fp32，4 B/元素）写回，与输入精度无关。
+- **读段随权重位宽等比缩小**：fp32 → fp16 → int4，权重矩阵本身小 2 倍、8 倍。
+- **W4A16 的收益是直接的**：读流量降到 fp32 的 1/10，总周期随之缩短，吞吐翻一倍多——
+  访存受限时降低权重位宽比换阵列形状更划算。
 
 单个配置只是设计空间里的一个点。判断「该加 DRAM 通道还是加计算集群」，看的是把算术强度和
 可达性能画在同一张对数平面上的屋顶：通道数决定斜线、集群数决定水平上限，两线交点（脊点）
@@ -148,15 +99,17 @@ MTP decode 的自然选择。**
 ```bash
 cargo build --release
 
-# 小 GEMM
-./target/release/tensorcore gemm --m 256 --n 256 --k 256
+# 小 GEMM 的规模扫描
+for s in 64 96 128 160 192 224 256 320 384; do
+  ./target/release/tensorcore gemm --m $s --n $s --k $s --json
+done
 
-# decode 对比（M = 1 与 M = 64）
-for m in 1 64; do
-  for df in ws ws-os; do
+# decode：批大小 x 数据流
+for m in 1 2 4 8 16 32 64 128; do
+  for df in ws os is as-os; do
     ./target/release/tensorcore gemm \
       --height 32 --width 16 --datapath fp16 --sram-kb 512 \
-      --bytes-per-cycle 128 --dataflow $df --m $m --n 2048 --k 2048
+      --bytes-per-cycle 128 --dataflow $df --m $m --n 2048 --k 2048 --json
   done
 done
 
@@ -168,7 +121,7 @@ for df in ws os is ws-os ws-is as-os rs; do
 done
 
 # MTP decode 扫描（N=K=128，16x16，fp16，16 KiB SRAM）
-for m in 1 4 8; do
+for m in 1 2 4 8 16; do
   for df in ws os is ws-os ws-is as-os rs; do
     ./target/release/tensorcore gemm \
       --height 16 --width 16 --datapath fp16 --sram-kb 16 \
@@ -181,5 +134,11 @@ for dp in fp32 fp16 fp16xint4; do
   ./target/release/tensorcore gemm \
     --height 16 --width 16 --sram-kb 16 --dataflow ws \
     --datapath $dp --m 64 --n 64 --k 64 --json
+done
+
+# 重新生成曲线（每个图浅色 + 深色两份）
+for f in gemm-scale decode-batch dataflow-bars mtp-sweep precision-bars; do
+  typst compile docs/figures/$f.typ docs/assets/$f.svg -f svg
+  typst compile --input dark=1 docs/figures/$f.typ docs/assets/$f-dark.svg -f svg
 done
 ```
