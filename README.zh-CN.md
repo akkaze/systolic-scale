@@ -98,6 +98,21 @@ println!("{}", stats);
 python -m ramulator export my_config.py -o hbm3.yaml
 ```
 
+## 源码结构
+
+每个实现 family 独占自己的目录，共享的存储与数据通路在上层：
+
+```text
+src/
+  cli/            命令行子命令、参数解析与文本 / JSON 输出
+  config/         实现树与内存、数据通路配置；{systolic,mx,outer} 各自的参数与模板
+  sim/            各 family 的时序模型；memory/ 为所有 family 共享的存储部件
+  stats/          汇总指标与 family 专属明细
+  workload/       GEMM / conv / 分层负载描述
+```
+
+完整目录树与逐文件职责见英文 [README.md](README.md#source-layout)。
+
 ## 文档
 
 文档站位于 `docs/`（MkDocs Material + D2 图），发布在
