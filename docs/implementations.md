@@ -1,6 +1,6 @@
 # 三种架构总览
 
-> 本页是三种架构的入口与对比：分层、共同数学对象、参数归属、差异表。
+> 本页是三种架构的入口与对比：分层、共同数学对象、参数归属、差异表，以及同一 GEMM 上的实测横向对比。
 > 每族的细节各占一页：[脉动阵列](systolic.md) · [MX tensor core](mxcore.md) ·
 > [广播外积](outer.md)。
 
@@ -85,6 +85,50 @@ $$
 每个 fold 重付一次波前；MX 的每 tile 代价是流水填充而不是波前；外积把整个 $K$
 摊进发射槽后只留一个固定延迟。同一 GEMM 下三者的比值，本质上就是「每拍 MAC 数
 × 填充占空比」的比值。
+
+## 同一 GEMM 上的横向对比
+
+先固定可比条件：三族都取 **256 MAC/cycle** 的等面积配置，同一块 512 KiB 片上缓冲、
+128 B/cycle、单通道 DDR4-2400。
+
+- 脉动 $16\times16$，fp16；
+- 外积 $16\times16$，fp16，同拍结果（`pipe=0`）；
+- MX $32\times8$，fp8——它没有 fp16 模式，8 个并行点积单元只是把输出 tile 调窄，
+  好让每拍 MAC 数与另两族对齐。
+
+$1024\times1024\times1024$ 上的周期构成：
+
+<figure class="fig">
+  <img class="fig-light" src="../assets/arch-cycles.svg" alt="1024 立方 GEMM 上三族的 compute 与 stall：算力段几乎等长，差距全在等 DRAM 的 stall">
+  <img class="fig-dark" src="../assets/arch-cycles-dark.svg" alt="1024 立方 GEMM 上三族的 compute 与 stall：算力段几乎等长，差距全在等 DRAM 的 stall">
+</figure>
+
+- **蓝色段几乎等长**：三族算出的 compute 周期相差不到 5%，说明「每拍 256 个 MAC」
+  这一层是等价的，差距不来自算力。
+- **差距全在橙色段**：外积的 stall 是 compute 的 5 倍，MX 是 3 倍，脉动 `ws` 是 2 倍，
+  而 `ws-is` 只有 11%。
+- **原因不是带宽而是复用**：外积每个 $16\times16$ 输出 tile 都要把 A、B 重读一遍，
+  MX 每个 tile 重读 B，脉动 `ws` 的权重 tile 在 `M` 循环里被 LRU 反复淘汰；三者
+  读的都是几百 MB，而 `ws-is` 因为两个算子都驻留，只读唯一数据（4 MB）。
+
+同一组配置换三个形状，按同形状下脉动最优变体的吞吐归一化：
+
+<figure class="fig">
+  <img class="fig-light" src="../assets/arch-throughput.svg" alt="三种形状下三族的相对吞吐：方阵脉动领先，decode 三者都远离峰值且排序改变">
+  <img class="fig-dark" src="../assets/arch-throughput-dark.svg" alt="三种形状下三族的相对吞吐：方阵脉动领先，decode 三者都远离峰值且排序改变">
+</figure>
+
+- **方阵上脉动领先且随规模变大**：$1024^3$ 时 529 GOPS，MX 149、外积 96；后两者的
+  流量随 tile 数线性增长，规模翻倍并不改善，`ws-is` 的流量只随唯一数据量增长。
+- **decode 形状把排序打乱**：`1\times2048\times2048` 下 `os` 骨架 12.2 GOPS 最快，
+  外积 6.0，MX 2.3。三族都远离自己的峰值（连 `os` 也只有 2%）：GEMV 没有足够的输出行
+  去摊薄权重读取，阵列再宽也填不满。
+- **加宽是 MX 的解法，不是复用的解法**：把 MX 拉到 $32\times32$（1024 MAC/cycle）并换
+  fp4（字节再减半），吞吐升到 918 GOPS 与 14.5 GOPS，都超过等面积脉动，但整体利用率
+  仍只有 19% 与 0.3%——它是用 4～8 倍的阵列面积换回了吞吐。
+
+所以选型的判据不是「哪族更快」，而是三个问题：这个形状有多少可复用的数据、缓冲
+装不装得下、面积预算允许把阵列铺多宽。
 
 ## 通用约束
 

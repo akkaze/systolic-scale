@@ -235,10 +235,40 @@ The figure sources are `docs/figures/*.typ` (Typst + CeTZ); each chart is
 rendered twice so the site can swap it with the color scheme:
 
 ```bash
-for f in gemm-scale decode-batch dataflow-bars mtp-sweep precision-bars; do
+for f in gemm-scale decode-batch dataflow-bars mtp-sweep precision-bars \
+         arch-cycles arch-throughput; do
   typst compile docs/figures/$f.typ docs/assets/$f.svg -f svg
   typst compile --input dark=1 docs/figures/$f.typ docs/assets/$f-dark.svg -f svg
 done
+```
+
+The cross-architecture comparison on the overview page uses the same conditions
+for all three families (256 MAC/cycle, 512 KiB SRAM, 128 B/cycle):
+
+```bash
+common="--sram-kb 512 --bytes-per-cycle 128"
+for s in 256 1024; do
+  ./target/release/tensorcore gemm --height 16 --width 16 --datapath fp16 \
+    --dataflow ws $common --m $s --n $s --k $s
+  ./target/release/tensorcore gemm --height 16 --width 16 --datapath fp16 \
+    --dataflow ws-is $common --m $s --n $s --k $s
+  ./target/release/tensorcore gemm --impl outer --height 16 --width 16 \
+    --datapath fp16 --pipe-regs 0 $common --m $s --n $s --k $s
+  ./target/release/tensorcore gemm --impl mxcore --vector-size 32 --npe 8 \
+    --mx-format fp8 $common --m $s --n $s --k $s
+done
+
+# GEMV-shaped decode, where the ordering changes
+./target/release/tensorcore gemm --height 16 --width 16 --datapath fp16 \
+  --dataflow os $common --m 1 --n 2048 --k 2048
+./target/release/tensorcore gemm --impl outer --height 16 --width 16 \
+  --datapath fp16 --pipe-regs 0 $common --m 1 --n 2048 --k 2048
+./target/release/tensorcore gemm --impl mxcore --vector-size 32 --npe 8 \
+  --mx-format fp8 $common --m 1 --n 2048 --k 2048
+
+# The wide MX variant quoted in the text (1024 MAC/cycle, fp4)
+./target/release/tensorcore gemm --impl mxcore --vector-size 32 --npe 32 \
+  --mx-format fp4 $common --m 1024 --n 1024 --k 1024
 ```
 
 ## Docs
