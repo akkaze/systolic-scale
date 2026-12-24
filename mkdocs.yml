@@ -55,12 +55,16 @@ extra_javascript:
 
 nav:
   - 总览: index.md
-  - 设计: design.md
-  - 实现分层与阵列模型: implementations.md
-  - 数据通路与混合精度: datapath.md
-  - 多通道与张量布局: memory-parallelism.md
-  - 片上并行与张量布局: onchip-parallelism.md
-  - 数据流与架构模板: dataflows.md
-  - 命令行: cli.md
-  - Rust API: api.md
-  - 结果: results.md
+  - 使用:
+      - 命令行: cli.md
+      - Rust API: api.md
+  - 模型:
+      - 实现分层与阵列模型: implementations.md
+      - 数据流与架构模板: dataflows.md
+      - 数据通路与混合精度: datapath.md
+  - 并行与带宽:
+      - 片上并行与张量布局: onchip-parallelism.md
+      - 多通道并行与张量布局（片外）: memory-parallelism.md
+  - 结果与实现:
+      - 结果: results.md
+      - 设计: design.md

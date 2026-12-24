@@ -384,7 +384,9 @@ impl std::fmt::Display for Stats {
                 self.dram_channel_read_bytes.len()
             )?;
         }
-        if !self.layout_groups.is_empty() {
+        // Slices only mean something once channels or banks exist; with no
+        // transfer streams configured the block would report "over 0 ports".
+        if !self.layout_groups.is_empty() && self.ports > 0 {
             let parts: Vec<String> = OPERANDS
                 .iter()
                 .zip(&self.layout_groups)

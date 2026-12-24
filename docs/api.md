@@ -1,5 +1,8 @@
 # Rust API
 
+> 本页是 `tensorcore_sim` 的公开接口。功能计算的概念、位宽与混合精度见
+> [数据通路与混合精度](datapath.md)，模型与公式见[实现分层与阵列模型](implementations.md)。
+
 ```rust
 use tensorcore_sim::{
     simulate, ArchPreset, Dataflow, Datapath, Gemm, Conv2d, Implementation,

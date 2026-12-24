@@ -1,5 +1,8 @@
 # 命令行
 
+> 本页是所有命令与旋钮。每个旋钮在模型里改变什么，见[实现分层与阵列模型](implementations.md)
+> 以及[片上](onchip-parallelism.md)/[片外](memory-parallelism.md)两页。
+
 ```
 tensorcore <COMMAND>
 ```

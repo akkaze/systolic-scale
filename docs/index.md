@@ -67,19 +67,16 @@ dram.dev -> acc.sram: 完成回填
 acc.array -> host: Stats
 ```
 
-## DRAM 配置（`configs/ddr4_2400.yaml`）
+## 阅读路径
 
-```d2
-dram: configs/ddr4_2400.yaml {
-  shape: sql_table
-  frontend: string {constraint: External}
-  clock_ratio: int
-  dram: string {constraint: DDR4_8Gb_x8}
-  timing: string {constraint: DDR4_2400R}
-  channels: int
-  tck_ns: float
-}
-```
+- **模型**：三族各自算什么、一拍算什么、算多少拍，以及性能指标的定义，见
+  [实现分层与阵列模型](implementations.md)；每种数据流的阵列映射见
+  [数据流与架构模板](dataflows.md)；位宽与精度契约见
+  [数据通路与混合精度](datapath.md)。
+- **带宽**：片上 bank / 集群 / 布局见[片上并行与张量布局](onchip-parallelism.md)，
+  片外通道 / 交错粒度见[多通道并行与张量布局](memory-parallelism.md)。
+- **使用**：命令与旋钮见[命令行](cli.md)，程序接口见 [Rust API](api.md)。
+- **数字**：实测对比见[结果](results.md)，源码结构与周期记账见[设计](design.md)。
 
 ## 关键特性
 
@@ -93,7 +90,6 @@ dram: configs/ddr4_2400.yaml {
   计算 cache line 占用。
 - **模板化架构**：每种架构是一组可覆盖的参数（阵列尺寸、SRAM、数据通路、带宽）。
 - **拓扑文件**：`topology --file layers.csv` 一次仿真多层工作负载。
-- **一次出结果**：`simulate(&cfg, gemm)` 或 `tensorcore gemm ...`。
 
 ## 快速开始
 
@@ -110,20 +106,37 @@ cargo build --release
 ## 输出示例
 
 ```
-GEMM 256x256x256  array 16x16  dataflow ws
+GEMM 256x256x256  systolic ws (Tin 16, Tout 16)
   folds              : 256
   MACs               : 16777216
   compute cycles     : 77311
   stall cycles       : 317749
+  layout             : ifmap contiguous / filter contiguous / ofmap contiguous
   total cycles       : 395060
   total time         : 329.085 us
   SRAM reads         : ifmap 1048576 / filter 65536 / ofmap writes 1048576
   SRAM hit / miss    : 2088960 / 73728
   DRAM read          : 4456448 B (69632 reqs)
   DRAM write         : 262144 B (4096 reqs)
+  DRAM channels      : 1 (interleave binding, interleave bits 0)
+  channel read spread: 4456448 .. 4456448 B over 1 channels
   mapping efficiency : 100.0%
   compute utilization: 80.8%
   overall utilization: 16.6%
   bandwidth util.    : 18.7%
   throughput         : 102.0 GOPS
+```
+
+## DRAM 配置（`configs/ddr4_2400.yaml`）
+
+```d2
+dram: configs/ddr4_2400.yaml {
+  shape: sql_table
+  frontend: string {constraint: External}
+  clock_ratio: int
+  dram: string {constraint: DDR4_8Gb_x8}
+  timing: string {constraint: DDR4_2400R}
+  channels: int
+  tck_ns: float
+}
 ```
