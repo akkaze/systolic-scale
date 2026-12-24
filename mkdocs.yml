@@ -1,8 +1,8 @@
-site_name: systolic-scale
-site_description: 脉动阵列加速器模拟器 · Ramulator 周期精确 DRAM 后端
-site_url: https://akkaze.github.io/systolic-scale/
-repo_url: https://github.com/akkaze/systolic-scale
-repo_name: akkaze/systolic-scale
+site_name: TensorCore · 矩阵乘法加速器模拟器
+site_description: 脉动阵列、广播外积与 MX tensor core 三族矩阵乘法加速器的周期级模拟器 · Ramulator DRAM 后端
+site_url: https://akkaze.github.io/tensorcore-sim/
+repo_url: https://github.com/akkaze/tensorcore-sim
+repo_name: akkaze/tensorcore-sim
 edit_uri: edit/main/docs/
 
 theme:
@@ -27,9 +27,13 @@ theme:
     - content.code.copy
 
 plugins:
+  # Every diagram is rendered twice and swapped by the color scheme, so the
+  # same source works in both palettes. Explicit fills must stay theme neutral
+  # (`transparent` or a dark chip with its own font color); see docs/stylesheets.
   - d2:
       layout: tala
       theme: 5
+      dark_theme: 200
       pad: 20
   - search
 
@@ -39,10 +43,23 @@ markdown_extensions:
   - fenced_code
   - pymdownx.highlight
   - pymdownx.superfences
+  - pymdownx.arithmatex:
+      generic: true
+
+extra_css:
+  - stylesheets/extra.css
+
+extra_javascript:
+  - javascripts/mathjax.js
+  - https://unpkg.com/mathjax@3/es5/tex-mml-chtml.js
 
 nav:
   - 总览: index.md
   - 设计: design.md
+  - 实现分层与阵列模型: implementations.md
+  - 数据通路与混合精度: datapath.md
+  - 多通道与张量布局: memory-parallelism.md
+  - 片上并行与张量布局: onchip-parallelism.md
   - 数据流与架构模板: dataflows.md
   - 命令行: cli.md
   - Rust API: api.md

@@ -1,33 +1,42 @@
 [package]
-name = "systolic-scale"
-version = "0.1.0"
+name = "tensorcore-sim"
+version = "0.1.1"
 edition = "2021"
 rust-version = "1.75"
-authors = ["akkaze"]
-description = "SCALE-style systolic-array DNN accelerator simulator with a cycle-accurate DRAM backend (Ramulator 2.1)"
+authors = ["anchor <ankun.zheng@qq.com>"]
+description = "Matrix-multiplication accelerator simulator: systolic, broadcast outer-product and microscaling (MX) cores with cycle-accurate Ramulator DRAM"
 license = "MIT"
-repository = "https://github.com/akkaze/systolic-scale"
-homepage = "https://akkaze.github.io/systolic-scale/"
-documentation = "https://docs.rs/systolic-scale"
+repository = "https://github.com/akkaze/tensorcore-sim"
+homepage = "https://akkaze.github.io/tensorcore-sim/"
+documentation = "https://docs.rs/tensorcore-sim"
 readme = "README.md"
-keywords = ["systolic-array", "simulator", "dram", "accelerator", "scale"]
+keywords = ["tensor-core", "matmul", "simulator", "dram", "accelerator"]
 categories = ["simulation", "science"]
 exclude = ["docs/", "site/", ".github/"]
 
 [lib]
-name = "systolic_scale"
+name = "tensorcore_sim"
 path = "src/lib.rs"
 
 [[bin]]
-name = "systolic-scale"
+name = "tensorcore"
 path = "src/main.rs"
 
 [dependencies]
 ramulator = "0.1.1"
+arpfloat = { package = "mxfloat", version = "0.1.0", default-features = false, features = ["std"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+serde_yaml = "0.9"
 clap = { version = "4", features = ["derive"] }
 ndarray = "0.15"
+
+[dev-dependencies]
+criterion = "0.5"
+
+[[bench]]
+name = "sim_gemm"
+harness = false
 
 [profile.release]
 opt-level = 3

@@ -1,17 +1,19 @@
 # 总览
 
-`systolic-scale` 是一个脉动阵列加速器模拟器。阵列时序按 SCALE-Sim 的方式由
+`tensorcore-sim` 是一个矩阵乘法加速器模拟器，覆盖三族实现：SCALE-Sim 风格的
+**脉动阵列**（`ws`/`os`/`is` 等 dataflow 是它的子变体）、MXCore 风格的
+**微缩放（MX）tensor core**，以及无波前注水/排空的**广播式外积阵列**（见
+[实现分层与阵列模型](implementations.md)）。脉动阵列的时序按 SCALE-Sim 的方式由
 **demand 矩阵**驱动（每行一拍），片外内存由 **Ramulator 2.1** 做周期精确建模：
 算子未命中片上缓存时，模拟器按拍推进内存系统，并在数据返回后继续计算。
 **一次仿真调用即可得到完整性能。**
 
 ```d2
-direction: right
+direction: down
 
 host: 主机 / 框架 {
-  style.fill: "#eef2f7"
+  style.fill: transparent
   style.stroke: "#2dd4bf"
-  style.font-color: "#1e293b"
 
   wl: 工作负载 {
     shape: page
@@ -23,37 +25,33 @@ host: 主机 / 框架 {
   }
 }
 
-acc: systolic-scale {
-  style.fill: "#eef2f7"
+acc: tensorcore-sim {
+  style.fill: transparent
   style.stroke: "#fbbf24"
-  style.font-color: "#1e293b"
 
-  tiler: Demand 调度 {
+  tiler: Family 调度 {
     style.fill: "#1f2a44"
     style.stroke: "#2dd4bf"
     style.font-color: "#fbbf24"
-    blk: fold / skew / bubble
+    blk: demand / tile / outer issue
   }
 
-  array: 脉动阵列 HxW {
+  array: systolic / MX / outer {
     shape: hexagon
-    style.fill: "#ccfbf1"
+    style.fill: transparent
     style.stroke: "#2dd4bf"
-    style.font-color: "#134e4a"
   }
 
   sram: 片上缓冲 (LRU) {
     shape: cylinder
-    style.fill: "#ffffff"
+    style.fill: transparent
     style.stroke: "#94a3b8"
-    style.font-color: "#1e293b"
   }
 }
 
 dram: Ramulator 2.1 {
-  style.fill: "#f1f5f9"
+  style.fill: transparent
   style.stroke: "#f472b6"
-  style.font-color: "#9d174d"
 
   fe: External 前端
   ctrl: GenericDDR 控制器
@@ -86,11 +84,16 @@ dram: configs/ddr4_2400.yaml {
 ## 关键特性
 
 - **一次调用出结果**：直接在仿真循环里驱动内存系统，无外部步骤。
-- **七种数据流**：`ws`、`os`、`is`，以及 `ws-os`、`as-os`（LLM decode）、
+- **三种实现 family**：脉动阵列、MX 微缩放核与广播式外积；后者可参数化
+  `rows × cols` 和固定结果延迟，并报告广播扇出。
+- **七种脉动数据流**：`ws`、`os`、`is`，以及 `ws-os`、`as-os`（LLM decode）、
   `rs`（行驻留）、`ws-is`（双驻留）。
-- **模板化架构**：每种架构是一组可覆盖的参数（阵列尺寸、SRAM、元素位宽、带宽）。
+- **混合精度数据通路**：激活 / 权重 / 累加器三者位宽独立，支持
+  `fp16xint4`（fp16 激活 × int4 权重 → f32 累加器）等量化路径，时序模型按位
+  计算 cache line 占用。
+- **模板化架构**：每种架构是一组可覆盖的参数（阵列尺寸、SRAM、数据通路、带宽）。
 - **拓扑文件**：`topology --file layers.csv` 一次仿真多层工作负载。
-- **一次出结果**：`simulate(&cfg, gemm)` 或 `systolic-scale gemm ...`。
+- **一次出结果**：`simulate(&cfg, gemm)` 或 `tensorcore gemm ...`。
 
 ## 快速开始
 
@@ -98,10 +101,10 @@ dram: configs/ddr4_2400.yaml {
 cargo build --release
 
 # 一次仿真，立即得到性能
-./target/release/systolic-scale gemm --preset llm-decode --m 1 --n 1024 --k 1024
+./target/release/tensorcore gemm --preset llm-decode --m 1 --n 1024 --k 1024
 
 # 查看所有架构模板
-./target/release/systolic-scale presets
+./target/release/tensorcore presets
 ```
 
 ## 输出示例

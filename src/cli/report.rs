@@ -4,7 +4,7 @@ use std::process::ExitCode;
 
 use serde::Serialize;
 
-use crate::config::{SimConfig, PRESETS};
+use crate::config::{SimConfig, MX_PRESETS, OUTER_PRESETS, PRESETS};
 use crate::sim::Error;
 use crate::stats::Stats;
 
@@ -97,7 +97,7 @@ pub(crate) fn report_topology(
     let reads: u64 = results.iter().map(|(_, s)| s.dram_read_bytes).sum();
     let writes: u64 = results.iter().map(|(_, s)| s.dram_write_bytes).sum();
 
-    let peak = (cfg.array.height * cfg.array.width) as f64;
+    let peak = cfg.implementation.peak_macs_per_cycle() as f64;
     let totals = Totals {
         layers: results.len(),
         macs,
@@ -129,8 +129,8 @@ pub(crate) fn report_topology(
         .unwrap_or_default();
     let report = TopologyReport {
         name: name.to_string(),
-        array_height: cfg.array.height,
-        array_width: cfg.array.width,
+        array_height: cfg.implementation.tin(),
+        array_width: cfg.implementation.tout(),
         dataflow,
         totals,
         layers,
@@ -149,11 +149,7 @@ pub(crate) fn report_topology(
 
     println!(
         "topology \"{}\"  {} layers  array {}x{}  dataflow {}",
-        report.name,
-        report.totals.layers,
-        report.array_height,
-        report.array_width,
-        report.dataflow
+        report.name, report.totals.layers, report.array_height, report.array_width, report.dataflow
     );
     println!(
         "{:<14} {:>7} {:>7} {:>7} {:>12} {:>11} {:>8}",
@@ -190,18 +186,54 @@ pub(crate) fn report_topology(
 pub(crate) fn print_presets() {
     println!(
         "{:<14} {:<7} {:>7} {:>10} {:>6} {:>8} {:>6}  DESCRIPTION",
-        "NAME", "FLOW", "ARRAY", "SRAM(KiB)", "ELEM", "B/CYCLE", "TOKENS"
+        "NAME", "FLOW", "ARRAY", "SRAM(KiB)", "DATAPATH", "B/CYCLE", "TOKENS"
     );
     for p in PRESETS {
         println!(
-            "{:<14} {:<7} {:>7} {:>10} {:>6} {:>8} {:>6}  {}",
+            "{:<14} {:<7} {:>7} {:>10} {:>10} {:>8} {:>6}  {}",
             p.name,
-            p.dataflow.as_str(),
+            p.dataflow.to_string(),
             format!("{}x{}", p.height, p.width),
             p.sram_kb,
-            p.elem_bytes,
+            p.datapath.name(),
             p.bytes_per_cycle,
             p.tokens.map_or("-".to_string(), |t| t.to_string()),
+            p.description
+        );
+    }
+    println!();
+    println!("MX tensor cores (--impl mxcore)");
+    println!(
+        "{:<14} {:<7} {:>7} {:>9} {:>8}  DESCRIPTION",
+        "NAME", "FORMAT", "ARRAY", "BEATS/TILE", "REUSE"
+    );
+    for p in MX_PRESETS {
+        println!(
+            "{:<14} {:<7} {:>7} {:>9} {:>8}  {}",
+            p.name,
+            p.mx.src.to_string(),
+            format!("{}x{}", p.mx.vector_size, p.mx.npe),
+            // One 1000-MAC tile of K = 4 blocks, i.e. what a 1K-MAC config
+            // issues per output tile in the reference runs.
+            p.mx.iterations_per_tile(p.mx.vector_size * 4),
+            p.mx.reuse,
+            p.description
+        );
+    }
+    println!();
+    println!("Broadcast outer-product arrays (--impl outer)");
+    println!(
+        "{:<14} {:>7} {:>7} {:>10} {:>8}  DESCRIPTION",
+        "NAME", "ARRAY", "LATENCY", "SRAM(KiB)", "DATAPATH"
+    );
+    for p in OUTER_PRESETS {
+        println!(
+            "{:<14} {:>7} {:>7} {:>10} {:>8}  {}",
+            p.name,
+            format!("{}x{}", p.outer.rows, p.outer.cols),
+            p.outer.pipe_regs,
+            p.sram_kb,
+            p.datapath.name(),
             p.description
         );
     }

@@ -60,11 +60,7 @@ impl Topology {
             );
             let (m, n, k) = match parsed {
                 (Ok(m), Ok(n), Ok(k)) => (m, n, k),
-                _ if lineno == 0
-                    && parsed.0.is_err()
-                    && parsed.1.is_err()
-                    && parsed.2.is_err() =>
-                {
+                _ if lineno == 0 && parsed.0.is_err() && parsed.1.is_err() && parsed.2.is_err() => {
                     continue;
                 }
                 _ => {

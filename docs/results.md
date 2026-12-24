@@ -32,20 +32,145 @@
 - **批量化（M = 64）后 `ws-os` 的权重流量几乎减半**（17.0 → 8.7 MB），
   总周期下降约 37%，这正是连续批处理（continuous batching）decode 的收益来源。
 
+## 七种数据流横评
+
+同一 GEMM（128×128×128）、同一阵列（4×4）、同一片上缓冲（16 KiB）、DDR4-2400。
+工作集约 192 KiB，远超 SRAM，因此非驻留操作数会被 LRU 淘汰后反复从 DRAM 重读，
+驻留策略的差异直接体现在 DRAM 流量与吞吐上：
+
+| 数据流  | 骨架 | compute | stall   | total   | DRAM 读 | DRAM 写 | util  | 吞吐     |
+|---------|------|---------|---------|---------|---------|---------|-------|----------|
+| `ws`    | ws   | 141 311 | 586 949 | 728 260 | 8.2 MB  | 64 KiB  | 18.0% | 6.9 GOPS |
+| `ws-os` | ws   | 141 311 | 129 656 | 270 967 | 2.1 MB  | 64 KiB  | 48.4% | 18.6 GOPS|
+| `ws-is` | ws   | 141 311 |   9 057 | 150 368 | 0.1 MB  | 64 KiB  | 87.2% | 33.5 GOPS|
+| `os`    | os   | 137 215 |  51 596 | 188 811 | 2.1 MB  | 64 KiB  | 69.4% | 26.7 GOPS|
+| `rs`    | os   | 137 215 |  51 596 | 188 811 | 2.1 MB  | 64 KiB  | 69.4% | 26.7 GOPS|
+| `is`    | is   | 141 311 |  46 740 | 188 051 | 2.1 MB  | 64 KiB  | 69.7% | 26.8 GOPS|
+| `as-os` | is   | 141 311 |  46 740 | 188 051 | 2.1 MB  | 64 KiB  | 69.7% | 26.8 GOPS|
+
+观察：
+
+- **`ws-is` 最优**：激活与权重都驻留阵列，各只从 DRAM 读一次（合计 128 KiB ≈ 0.1 MB），
+  几乎访存无关，stall 周期仅 9 k，整体利用率 87%、吞吐 33.5 GOPS，是唯一接近
+  计算上限的策略。
+- **`ws` 最差**：无操作数驻留，权重 tile 在 `M` 循环中被反复淘汰重读，DRAM 读
+  高达 8.2 MB（唯一数据的 64 倍），stall 是 compute 的 4 倍，利用率仅 18%。
+- **`ws-os` 居中**：固定权重后 DRAM 读从 8.2 MB 降到 2.1 MB，但 `ws` 骨架本身
+  compute 周期高于 `os`/`is`，所以总周期仍高于 `os`/`is`。
+- **`os` / `rs` / `is` / `as-os` 聚在 2.1 MB / 26–27 GOPS**：`os` 与 `is` 骨架
+  天然在 fold 内复用权重或激活，驻留与否对 DRAM 流量影响不大；`rs` 与 `os`、
+  `as-os` 与 `is` 只是多 pin 了一个操作数，在该规模下没有进一步省流量。
+
+这组数据说明：**当工作集远超片上缓冲时，驻留策略决定了访存量级，而骨架决定了
+计算周期下界；两者共同决定最终吞吐。**
+
+## MTP decode：小 M 形状
+
+MTP（multi-token prediction）decode 的 GEMM 形状是 `M` 小（一步预测的 token 数）、
+`N = K` 大（hidden dim）。这里取 `N = K = 128`、阵列 16×16、fp16、16 KiB SRAM、
+DDR4-2400，扫描 `M = 1 / 4 / 8`：
+
+| M | ws | os | is | ws-os | ws-is | as-os | rs |
+|---|----|----|----|-------|-------|-------|----|
+| 1 | 10.0 | 12.7 | **13.9** | 10.0 | 10.0 | **13.9** | 12.7 |
+| 4 | 37.8 | 50.1 | **54.6** | 37.8 | 37.8 | **54.6** | 50.1 |
+| 8 | 72.1 | 98.2 | **103.9** | 72.1 | 72.1 | **103.9** | 98.2 |
+
+（单位：GOPS）
+
+`M = 4`（`llm-mtp-decode` 模板的默认 token 数）的详细指标：
+
+| 数据流  | 骨架 | folds | compute | stall | total | DRAM 读 | util  | 吞吐     |
+|---------|------|-------|---------|-------|-------|---------|-------|----------|
+| `ws`    | ws   | 64    | 3 199   | 966   | 4 165 | 33 KiB  | 6.1%  | 37.8 GOPS|
+| `ws-os` | ws   | 64    | 3 199   | 966   | 4 165 | 33 KiB  | 6.1%  | 37.8 GOPS|
+| `ws-is` | ws   | 64    | 3 199   | 966   | 4 165 | 33 KiB  | 6.1%  | 37.8 GOPS|
+| `os`    | os   | 8     | 1 263   | 1 879 | 3 142 | 33 KiB  | 8.1%  | 50.1 GOPS|
+| `rs`    | os   | 8     | 1 263   | 1 879 | 3 142 | 33 KiB  | 8.1%  | 50.1 GOPS|
+| `is`    | is   | 8     | 1 391   | 1 492 | 2 883 | 33 KiB  | 8.9%  | 54.6 GOPS|
+| `as-os` | is   | 8     | 1 391   | 1 492 | 2 883 | 33 KiB  | 8.9%  | **54.6 GOPS** |
+
+观察：
+
+- **`is` / `as-os` 最优**：`is` 骨架沿 `K × M` 折叠，`M` 小到只占一个 fold，
+  因此只需 `ceil(K/H) = 8` 个 fold；compute 周期不随 `M` 增长（`M` 从 1→8，
+  compute 恒为 1 391）。
+- **`ws` 系列最差**：`ws` 骨架沿 `K × N` 折叠（两者都大），fold 数高达 64，
+  且 compute 周期随 `M` 增长（3 007 → 3 199 → 3 455），因为 `M` 方向的流需要
+  更多拍才能灌满阵列。
+- **驻留策略在该规模下不影响 DRAM**：工作集仅约 34 KiB，所有数据各读一次即 33 KiB，
+  pin 与否都省不了流量；此时瓶颈是骨架的 compute 效率，不是访存。
+- 吞吐随 `M` 近似线性增长（更多 token = 更多 MAC，而 compute 周期几乎不变），
+  说明 MTP 相比逐 token decode 有接近线性的加速。
+
+结论：**decode 形状（M ≪ H）下，选择沿 `M` 折叠的骨架（`is` / `as-os`）比驻留
+策略更重要；`as-os` 在保持最优 compute 的同时把激活与部分和固定在阵列内，是
+MTP decode 的自然选择。**
+
+## 混合精度数据通路：DRAM 流量对比
+
+同一 GEMM（64×64×64）、同一阵列（16×16）、同一片上缓冲（16 KiB）、`ws` 数据流，
+只切换 `--datapath`：
+
+| 数据通路 | 激活 (bit) | 权重 (bit) | 累加器 (bit) | DRAM 读 | DRAM 写 | 总周期 | 整体利用率 |
+|----------|-----------|-----------|-------------|---------|---------|--------|------------|
+| `fp32`      | 32 | 32 | 32 | 80 KB | 16 KB | 8 104 | 12.6% |
+| `fp16`      | 16 | 16 | 32 | 40 KB | 16 KB | 4 855 | 21.1% |
+| `fp16xint4` | 16 |  4 | 32 |  8 KB | 16 KB | 3 477 | 29.5% |
+
+观察：
+
+- **DRAM 写恒为 16 KB**：输出是累加器宽度（fp32 → 4 B/元素 × 64×64），
+  与激活/权重位宽无关。
+- **DRAM 读从 80 KB 降到 8 KB**：fp16xint4 的激活是 fp16（2 B）、权重是 int4
+  （0.5 B），权重矩阵相比 fp32 缩小到 1/8。
+- **总周期随读流量下降**：从 8 104 降到 3 477，整体利用率从 12.6% 升到 29.5%，
+  说明在该规模下访存是瓶颈，降低权重位宽直接收益。
+
+这组数据量化了 W4A16 量化对访存受限场景的收益：**权重位宽从 32 bit 降到 4 bit，
+读流量降到 1/10，吞吐提升约 2.3 倍。**
+
+单个配置只是设计空间里的一个点。判断「该加 DRAM 通道还是加计算集群」，看的是把算术强度和
+可达性能画在同一张对数平面上的屋顶：通道数决定斜线、集群数决定水平上限，两线交点（脊点）
+就是分界。推导与实测点见 [片上并行与张量布局 §5](onchip-parallelism.md#5-roofline)。
+
 ## 复现
 
 ```bash
 cargo build --release
 
 # 小 GEMM
-./target/release/systolic-scale gemm --m 256 --n 256 --k 256
+./target/release/tensorcore gemm --m 256 --n 256 --k 256
 
 # decode 对比（M = 1 与 M = 64）
 for m in 1 64; do
   for df in ws ws-os; do
-    ./target/release/systolic-scale gemm \
-      --height 32 --width 16 --elem-bytes 2 --sram-kb 512 \
+    ./target/release/tensorcore gemm \
+      --height 32 --width 16 --datapath fp16 --sram-kb 512 \
       --bytes-per-cycle 128 --dataflow $df --m $m --n 2048 --k 2048
   done
+done
+
+# 七种数据流横评（128x128x128，4x4，16 KiB SRAM）
+for df in ws os is ws-os ws-is as-os rs; do
+  ./target/release/tensorcore gemm \
+    --height 4 --width 4 --sram-kb 16 \
+    --dataflow $df --m 128 --n 128 --k 128 --json
+done
+
+# MTP decode 扫描（N=K=128，16x16，fp16，16 KiB SRAM）
+for m in 1 4 8; do
+  for df in ws os is ws-os ws-is as-os rs; do
+    ./target/release/tensorcore gemm \
+      --height 16 --width 16 --datapath fp16 --sram-kb 16 \
+      --dataflow $df --m $m --n 128 --k 128 --json
+  done
+done
+
+# 混合精度数据通路对比（64x64x64，ws，16 KiB SRAM）
+for dp in fp32 fp16 fp16xint4; do
+  ./target/release/tensorcore gemm \
+    --height 16 --width 16 --sram-kb 16 --dataflow ws \
+    --datapath $dp --m 64 --n 64 --k 64 --json
 done
 ```

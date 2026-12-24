@@ -1,9 +1,12 @@
-//! A small byte-capacity LRU cache that models the on-chip SRAM buffer.
+//! Byte-capacity LRU cache keyed by an arbitrary `u64` element id.
+//!
+//! This is the capacity half of the on-chip buffer: it decides which lines stay
+//! resident and therefore which accesses still have to go to DRAM. Bank timing
+//! lives in [`super::Banks`].
 
 use std::collections::HashMap;
 
-/// Byte-capacity LRU cache keyed by an arbitrary `u64` element id.
-pub(crate) struct Scratchpad {
+pub(crate) struct Lru {
     capacity: u64,
     used: u64,
     clock: u64,
@@ -19,7 +22,7 @@ struct Entry {
     last_used: u64,
 }
 
-impl Scratchpad {
+impl Lru {
     pub(crate) fn new(capacity: u64) -> Self {
         Self {
             capacity,
@@ -79,7 +82,7 @@ mod tests {
 
     #[test]
     fn hits_and_evicts() {
-        let mut c = Scratchpad::new(10);
+        let mut c = Lru::new(10);
         assert!(!c.access(1, 6));
         assert!(c.access(1, 6));
         // 1 (6B) resident; 2 (6B) evicts 1.
@@ -92,7 +95,7 @@ mod tests {
 
     #[test]
     fn oversized_is_not_cached() {
-        let mut c = Scratchpad::new(4);
+        let mut c = Lru::new(4);
         assert!(!c.access(9, 8));
         assert!(!c.access(9, 8));
     }

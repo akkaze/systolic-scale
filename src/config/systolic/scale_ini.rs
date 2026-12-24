@@ -6,7 +6,7 @@
 
 use std::path::PathBuf;
 
-use crate::config::{ArrayConfig, Dataflow, MemoryConfig, SimConfig};
+use crate::config::{ArrayConfig, Dataflow, Datapath, Implementation, MemoryConfig, SimConfig};
 
 /// Subset of a SCALE-Sim configuration.
 #[derive(Debug, Clone, Default)]
@@ -52,8 +52,9 @@ impl ScaleIni {
             let value = value.trim().trim_matches('"');
 
             let num = |v: &str| -> Result<usize, String> {
-                v.parse::<usize>()
-                    .map_err(|_| format!("line {}: `{key}` expects an integer, got `{v}`", lineno + 1))
+                v.parse::<usize>().map_err(|_| {
+                    format!("line {}: `{key}` expects an integer, got `{v}`", lineno + 1)
+                })
             };
 
             match (section.as_str(), key.as_str()) {
@@ -98,19 +99,22 @@ impl ScaleIni {
             MemoryConfig::default().sram_kb
         };
         SimConfig {
-            array: ArrayConfig {
+            implementation: Implementation::Systolic(ArrayConfig {
                 height: self.array_height,
                 width: self.array_width,
-                dataflow: self.dataflow.unwrap_or(Dataflow::Ws),
-            },
+                dataflow: self.dataflow.unwrap_or(Dataflow::WS),
+                ..ArrayConfig::default()
+            }),
             memory: MemoryConfig {
                 dram_config: dram_config.into(),
                 sram_kb,
-                elem_bytes: 4,
+                datapath: Datapath::Fp32,
                 bytes_per_cycle: self.bandwidth.map(f64::from).unwrap_or(64.0),
                 mem_clock_ratio: 1,
+                ..MemoryConfig::default()
             },
             double_buffer: true,
+            stream_writeback: false,
         }
     }
 }
@@ -152,9 +156,10 @@ IfmapCustomLayout = False
         assert!(ini.use_ramulator_trace);
 
         let cfg = ini.to_config("dram.yaml");
-        assert_eq!(cfg.array.height, 32);
-        assert_eq!(cfg.array.width, 16);
-        assert_eq!(cfg.array.dataflow, Dataflow::Ws);
+        let array = cfg.systolic().expect("a SCALE cfg is a systolic array");
+        assert_eq!(array.height, 32);
+        assert_eq!(array.width, 16);
+        assert_eq!(array.dataflow, Dataflow::WS);
         assert_eq!(cfg.memory.sram_kb, 384);
         assert_eq!(cfg.memory.bytes_per_cycle, 128.0);
     }

@@ -1,38 +1,40 @@
-//! # systolic-scale
+//! # tensorcore-sim
 //!
-//! A systolic-array accelerator model whose off-chip memory is simulated
+//! A matrix-multiplication accelerator model whose off-chip memory is simulated
 //! cycle-accurately by [Ramulator 2.1].
 //!
-//! The array is driven by SCALE-Sim style **demand matrices**: the operands of
-//! a GEMM are folded into array-sized chunks, skewed to match the systolic
-//! pipeline, and each demand row costs exactly one cycle. For the `ws`, `os`
-//! and `is` dataflows the cycle counts, SRAM access counts, mapping efficiency
-//! and compute utilization match SCALE-Sim's reports. Every element that is not
-//! already in the on-chip buffer becomes a DRAM request, and the DRAM latency
-//! that cannot be hidden shows up as stall cycles.
+//! The implementation tree has three families: SCALE-Sim style **systolic
+//! arrays**, MXCore-style **microscaling tensor cores**, and **broadcast
+//! outer-product arrays**. Systolic operands are folded into array-sized chunks
+//! and skewed into demand matrices; the outer-product family instead broadcasts
+//! one activation and one weight vector per cycle into output-stationary PEs,
+//! with no per-tile wavefront fill or drain. MX cores use their calibrated tile
+//! loop and MX operand formats.
 //!
-//! Seven dataflows are supported: `ws`, `os`, `is`, plus **`as-os`**
+//! Seven systolic dataflows are supported: `ws`, `os`, `is`, plus **`as-os`**
 //! (activations and partial sums pinned in the array, which maps LLM **decode**
 //! well), `ws-os` (pinned weights, batched decode), `rs` (Eyeriss-style row
 //! stationary) and `ws-is` (dual stationary reference). Architectures are
-//! **templates**: see [`PRESETS`] / [`ArchPreset`] for parameterised defaults
-//! that can be overridden field by field.
+//! **templates**: see [`PRESETS`], [`MX_PRESETS`] and [`OUTER_PRESETS`] for
+//! parameterised defaults that can be overridden field by field.
 //!
 //! [Ramulator 2.1]: https://github.com/CMU-SAFARI/ramulator2
 //!
 //! ## Example
 //!
 //! ```no_run
-//! use systolic_scale::{Gemm, SimConfig, Simulator};
+//! use tensorcore_sim::{Gemm, Implementation, SimConfig};
 //!
 //! let mut cfg = SimConfig::default();
-//! cfg.array.height = 16;
-//! cfg.array.width = 16;
+//! if let Implementation::Systolic(array) = &mut cfg.implementation {
+//!     array.height = 16;
+//!     array.width = 16;
+//! }
 //! cfg.memory.dram_config = "configs/ddr4_2400.yaml".into();
 //!
-//! let stats = Simulator::new(cfg, Gemm::new(1024, 1024, 1024))?.run()?;
+//! let stats = tensorcore_sim::simulate(&cfg, Gemm::new(1024, 1024, 1024))?;
 //! println!("{stats}");
-//! # Ok::<(), systolic_scale::Error>(())
+//! # Ok::<(), tensorcore_sim::Error>(())
 //! ```
 
 pub mod cli;
@@ -41,7 +43,11 @@ pub mod sim;
 pub mod stats;
 pub mod workload;
 
-pub use config::{ArchPreset, ArrayConfig, Dataflow, MemoryConfig, ScaleIni, SimConfig, PRESETS};
+pub use config::{
+    ArchPreset, ArrayConfig, Dataflow, Datapath, ElemType, Implementation, MemoryConfig, MxConfig,
+    MxFormat, OuterPreset, OuterProductConfig, ScaleIni, SimConfig, SplitAxis, SramConfig,
+    TensorLayout, MX_PRESETS, OUTER_PRESETS, PRESETS,
+};
 pub use sim::{Error, Simulator};
 pub use stats::Stats;
 pub use workload::{Conv2d, Gemm};
@@ -49,7 +55,7 @@ pub use workload::{Conv2d, Gemm};
 /// One-shot entry point: run a single simulation and
 /// return the performance numbers immediately.
 pub fn simulate(cfg: &SimConfig, gemm: Gemm) -> Result<Stats, Error> {
-    Simulator::new(cfg.clone(), gemm)?.run()
+    sim::run(cfg, gemm)
 }
 
 /// Run a GEMM to completion with the given configuration.

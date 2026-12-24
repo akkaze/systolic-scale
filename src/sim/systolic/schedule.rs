@@ -123,207 +123,257 @@ fn mean(values: &[f64]) -> f64 {
     }
 }
 
-/// Accumulates the per-fold mapping efficiency and compute utilization.
-#[derive(Default)]
-struct FoldStats {
-    mapping_eff: Vec<f64>,
-    compute_util: Vec<f64>,
+/// Output of one fold: the three demand blocks plus the counters SCALE-Sim
+/// reports for that fold.
+pub(crate) struct FoldOutput {
+    pub ifmap: Array2<i64>,
+    pub filter: Array2<i64>,
+    pub ofmap: Array2<i64>,
+    pub ifmap_reads: u64,
+    pub filter_reads: u64,
+    pub ofmap_writes: u64,
+    pub mapping_eff: f64,
+    pub compute_util: f64,
 }
 
-impl FoldStats {
-    fn record(&mut self, mac_used: usize, t: usize, h: usize, w: usize, cycles: usize) {
-        self.mapping_eff.push(mac_used as f64 / (h * w) as f64);
-        let work = (mac_used * t) as f64;
-        let slots = (h * w * cycles) as f64;
-        self.compute_util.push(if slots == 0.0 { 0.0 } else { work / slots });
+/// A compute skeleton: knows which dimensions the array folds along and how to
+/// build the three demand blocks for a single fold.
+///
+/// The three skeletons (`ws`, `os`, `is`) differ only in
+/// [`fold_dims`](Skeleton::fold_dims) and [`build_fold`](Skeleton::build_fold);
+/// the fold loop, accumulation and final concatenation live in the generic
+/// [`drive`] function, so adding a new skeleton only requires implementing
+/// this trait.
+pub(crate) trait Skeleton {
+    /// `(row_fold_dim, col_fold_dim)` — the operand dimensions the array's
+    /// rows and columns tile across.
+    fn fold_dims(&self, op: &Operands) -> (usize, usize);
+
+    /// Build the ifmap/filter/ofmap demand blocks for fold `(fr, fc)` on an
+    /// `h × w` array, plus the per-fold counters.
+    fn build_fold(&self, op: &Operands, fr: usize, fc: usize, h: usize, w: usize) -> FoldOutput;
+}
+
+/// Generic fold driver shared by every skeleton.
+///
+/// Tiles the GEMM into `row_fold × col_fold` array-sized chunks, asks the
+/// skeleton for each fold's blocks, accumulates the SRAM access counters and
+/// averages the per-fold efficiencies.
+pub(crate) fn drive<S: Skeleton>(s: &S, op: &Operands, h: usize, w: usize) -> Schedule {
+    let (sr, sc) = s.fold_dims(op);
+    let row_fold = div_ceil(sr, h);
+    let col_fold = div_ceil(sc, w);
+
+    let mut ifmap = Vec::with_capacity(row_fold * col_fold);
+    let mut filter = Vec::with_capacity(row_fold * col_fold);
+    let mut ofmap = Vec::with_capacity(row_fold * col_fold);
+    let mut ifmap_reads = 0u64;
+    let mut filter_reads = 0u64;
+    let mut ofmap_writes = 0u64;
+    let mut mapping_eff = Vec::with_capacity(row_fold * col_fold);
+    let mut compute_util = Vec::with_capacity(row_fold * col_fold);
+
+    for fc in 0..col_fold {
+        for fr in 0..row_fold {
+            let out = s.build_fold(op, fr, fc, h, w);
+            ifmap.push(out.ifmap);
+            filter.push(out.filter);
+            ofmap.push(out.ofmap);
+            ifmap_reads += out.ifmap_reads;
+            filter_reads += out.filter_reads;
+            ofmap_writes += out.ofmap_writes;
+            mapping_eff.push(out.mapping_eff);
+            compute_util.push(out.compute_util);
+        }
+    }
+
+    Schedule {
+        ifmap: vcat(ifmap),
+        filter: vcat(filter),
+        ofmap: vcat(ofmap),
+        ifmap_reads,
+        filter_reads,
+        ofmap_writes,
+        mapping_eff: mean(&mapping_eff),
+        compute_util: mean(&compute_util),
+        folds: row_fold * col_fold,
     }
 }
 
 /// Weight-stationary skeleton: the array rows walk `K`, the columns walk `N`,
 /// and all `M` rows stream through per fold.
-pub(crate) fn ws(op: &Operands, h: usize, w: usize) -> Schedule {
-    let (t, sr) = op.ifmap.dim();
-    let sc = op.filter.ncols();
-    let k = op.filter.nrows();
-    let row_fold = div_ceil(sr, h);
-    let col_fold = div_ceil(sc, w);
+pub(crate) struct Ws;
 
-    let mut ifmap = Vec::with_capacity(row_fold * col_fold);
-    let mut filter = Vec::with_capacity(row_fold * col_fold);
-    let mut ofmap = Vec::with_capacity(row_fold * col_fold);
-    let mut ifmap_reads = 0u64;
-    let mut filter_reads = 0u64;
-    let mut ofmap_writes = 0u64;
-    let mut stats = FoldStats::default();
+impl Skeleton for Ws {
+    fn fold_dims(&self, op: &Operands) -> (usize, usize) {
+        let (_, sr) = op.ifmap.dim();
+        let sc = op.filter.ncols();
+        (sr, sc)
+    }
 
-    for fc in 0..col_fold {
-        for fr in 0..row_fold {
-            let k0 = fr * h;
-            let k1 = (k0 + h).min(sr);
-            let n0 = fc * w;
-            let n1 = (n0 + w).min(sc);
+    fn build_fold(&self, op: &Operands, fr: usize, fc: usize, h: usize, w: usize) -> FoldOutput {
+        let (t, sr) = op.ifmap.dim();
+        let sc = op.filter.ncols();
+        let k0 = fr * h;
+        let k1 = (k0 + h).min(sr);
+        let n0 = fc * w;
+        let n1 = (n0 + w).min(sc);
 
-            // Ifmap: the filter tile has to load first, the last column of
-            // partial sums has to drain after the last row streams in.
-            ifmap_reads += (t * (k1 - k0)) as u64;
-            let mut block = pad_cols(sub(&op.ifmap, 0, t, k0, k1), h);
-            block = vcat(vec![gap(h, h), block, gap(w - 1, h)]);
-            ifmap.push(skew(&block));
+        // Ifmap: the filter tile has to load first, the last column of
+        // partial sums has to drain after the last row streams in.
+        let ifmap_reads = (t * (k1 - k0)) as u64;
+        let mut block = pad_cols(sub(&op.ifmap, 0, t, k0, k1), h);
+        block = vcat(vec![gap(h, h), block, gap(w - 1, h)]);
+        let ifmap = skew(&block);
 
-            // Filter: filled in reverse so the top element enters last.
-            filter_reads += ((k1 - k0) * (n1 - n0)) as u64;
-            let mut block = pad_rows(pad_cols(sub(&op.filter, k0, k1, n0, n1), w), h);
-            block = flip_rows(&block);
-            let sparse = block.iter().filter(|&&v| v == BUBBLE).count();
-            let demand = vcat(vec![block, gap(h + w + t - 2, w)]);
-            let cycles = demand.nrows() + demand.ncols() - 1;
-            let mac_used = (k1 - k0).min(h) * (n1 - n0).min(w);
-            stats.mapping_eff.push((h * w - sparse) as f64 / (h * w) as f64);
-            let work = (mac_used * t) as f64;
-            stats
-                .compute_util
-                .push(work / (h * w * cycles) as f64);
-            filter.push(demand);
+        // Filter: filled in reverse so the top element enters last.
+        let filter_reads = ((k1 - k0) * (n1 - n0)) as u64;
+        let mut block = pad_rows(pad_cols(sub(&op.filter, k0, k1, n0, n1), w), h);
+        block = flip_rows(&block);
+        let sparse = block.iter().filter(|&&v| v == BUBBLE).count();
+        let filter = vcat(vec![block, gap(h + w + t - 2, w)]);
+        let cycles = filter.nrows() + filter.ncols() - 1;
+        let mac_used = (k1 - k0).min(h) * (n1 - n0).min(w);
+        let mapping_eff = (h * w - sparse) as f64 / (h * w) as f64;
+        let compute_util = (mac_used * t) as f64 / (h * w * cycles) as f64;
 
-            // Ofmap: nothing is ready until the operands have streamed in.
-            ofmap_writes += (t * (n1 - n0)) as u64;
-            let block = pad_cols(sub(&op.ofmap, 0, t, n0, n1), w);
-            ofmap.push(skew(&vcat(vec![gap(2 * h - 1, w), block])));
+        // Ofmap: nothing is ready until the operands have streamed in.
+        let ofmap_writes = (t * (n1 - n0)) as u64;
+        let block = pad_cols(sub(&op.ofmap, 0, t, n0, n1), w);
+        let ofmap = skew(&vcat(vec![gap(2 * h - 1, w), block]));
+
+        FoldOutput {
+            ifmap,
+            filter,
+            ofmap,
+            ifmap_reads,
+            filter_reads,
+            ofmap_writes,
+            mapping_eff,
+            compute_util,
         }
     }
+}
 
-    debug_assert_eq!(k, op.ifmap.ncols(), "filter rows must match the K depth");
-    Schedule {
-        ifmap: vcat(ifmap),
-        filter: vcat(filter),
-        ofmap: vcat(ofmap),
-        ifmap_reads,
-        filter_reads,
-        ofmap_writes,
-        mapping_eff: mean(&stats.mapping_eff),
-        compute_util: mean(&stats.compute_util),
-        folds: row_fold * col_fold,
-    }
+pub(crate) fn ws(op: &Operands, h: usize, w: usize) -> Schedule {
+    drive(&Ws, op, h, w)
 }
 
 /// Output-stationary skeleton: the rows walk `M`, the columns walk `N`, and all
 /// `K` steps stream through per fold.
-pub(crate) fn os(op: &Operands, h: usize, w: usize) -> Schedule {
-    let (sr, t) = op.ifmap.dim();
-    let sc = op.filter.ncols();
-    let trans = op.ifmap.t().to_owned();
-    let row_fold = div_ceil(sr, h);
-    let col_fold = div_ceil(sc, w);
+pub(crate) struct Os;
 
-    let mut ifmap = Vec::with_capacity(row_fold * col_fold);
-    let mut filter = Vec::with_capacity(row_fold * col_fold);
-    let mut ofmap = Vec::with_capacity(row_fold * col_fold);
-    let mut ifmap_reads = 0u64;
-    let mut filter_reads = 0u64;
-    let mut ofmap_writes = 0u64;
-    let mut stats = FoldStats::default();
+impl Skeleton for Os {
+    fn fold_dims(&self, op: &Operands) -> (usize, usize) {
+        let (sr, _) = op.ifmap.dim();
+        let sc = op.filter.ncols();
+        (sr, sc)
+    }
 
-    for fc in 0..col_fold {
-        for fr in 0..row_fold {
-            let m0 = fr * h;
-            let m1 = (m0 + h).min(sr);
-            let n0 = fc * w;
-            let n1 = (n0 + w).min(sc);
+    fn build_fold(&self, op: &Operands, fr: usize, fc: usize, h: usize, w: usize) -> FoldOutput {
+        let (sr, t) = op.ifmap.dim();
+        let sc = op.filter.ncols();
+        let trans = op.ifmap.t().to_owned();
+        let m0 = fr * h;
+        let m1 = (m0 + h).min(sr);
+        let n0 = fc * w;
+        let n1 = (n0 + w).min(sc);
 
-            // Ifmap: only the drain of the last output row is added.
-            ifmap_reads += (t * (m1 - m0)) as u64;
-            let mut block = pad_cols(sub(&trans, 0, t, m0, m1), h);
-            block = vcat(vec![block, gap(w - 1, h)]);
-            ifmap.push(skew(&block));
+        // Ifmap: only the drain of the last output row is added.
+        let ifmap_reads = (t * (m1 - m0)) as u64;
+        let mut block = pad_cols(sub(&trans, 0, t, m0, m1), h);
+        block = vcat(vec![block, gap(w - 1, h)]);
+        let ifmap = skew(&block);
 
-            // Filter: the whole K column slice streams through.
-            filter_reads += (t * (n1 - n0)) as u64;
-            let block = pad_cols(sub(&op.filter, 0, t, n0, n1), w);
-            filter.push(skew(&vcat(vec![block, gap(h - 1, w)])));
+        // Filter: the whole K column slice streams through.
+        let filter_reads = (t * (n1 - n0)) as u64;
+        let block = pad_cols(sub(&op.filter, 0, t, n0, n1), w);
+        let filter = skew(&vcat(vec![block, gap(h - 1, w)]));
 
-            // Ofmap: reflected, because results drain out of the bottom edge.
-            ofmap_writes += ((m1 - m0) * (n1 - n0)) as u64;
-            let mut block = pad_rows(pad_cols(sub(&op.ofmap, m0, m1, n0, n1), w), h);
-            block = flip_rows(&block);
-            ofmap_writes += (block.nrows() + block.ncols()) as u64;
-            let demand = vcat(vec![gap(t - 1, w), block]);
-            let cycles = demand.nrows() + demand.ncols() - 1;
-            let mac_used = (m1 - m0).min(h) * (n1 - n0).min(w);
-            stats.record(mac_used, t, h, w, cycles);
-            ofmap.push(skew(&demand));
+        // Ofmap: reflected, because results drain out of the bottom edge.
+        let ofmap_writes = ((m1 - m0) * (n1 - n0)) as u64;
+        let mut block = pad_rows(pad_cols(sub(&op.ofmap, m0, m1, n0, n1), w), h);
+        block = flip_rows(&block);
+        let ofmap_writes = ofmap_writes + (block.nrows() + block.ncols()) as u64;
+        let demand = vcat(vec![gap(t - 1, w), block]);
+        let cycles = demand.nrows() + demand.ncols() - 1;
+        let mac_used = (m1 - m0).min(h) * (n1 - n0).min(w);
+        let mapping_eff = mac_used as f64 / (h * w) as f64;
+        let compute_util = (mac_used * t) as f64 / (h * w * cycles) as f64;
+        let ofmap = skew(&demand);
+
+        FoldOutput {
+            ifmap,
+            filter,
+            ofmap,
+            ifmap_reads,
+            filter_reads,
+            ofmap_writes,
+            mapping_eff,
+            compute_util,
         }
     }
+}
 
-    Schedule {
-        ifmap: vcat(ifmap),
-        filter: vcat(filter),
-        ofmap: vcat(ofmap),
-        ifmap_reads,
-        filter_reads,
-        ofmap_writes,
-        mapping_eff: mean(&stats.mapping_eff),
-        compute_util: mean(&stats.compute_util),
-        folds: row_fold * col_fold,
-    }
+pub(crate) fn os(op: &Operands, h: usize, w: usize) -> Schedule {
+    drive(&Os, op, h, w)
 }
 
 /// Input-stationary skeleton: the rows walk `K`, the columns walk `M`, and all
 /// `N` filters stream through per fold.
-pub(crate) fn is(op: &Operands, h: usize, w: usize) -> Schedule {
-    let (sc, sr) = op.ifmap.dim();
-    let t = op.filter.ncols();
-    let trans = op.ifmap.t().to_owned();
-    let row_fold = div_ceil(sr, h);
-    let col_fold = div_ceil(sc, w);
+pub(crate) struct Is;
 
-    let mut ifmap = Vec::with_capacity(row_fold * col_fold);
-    let mut filter = Vec::with_capacity(row_fold * col_fold);
-    let mut ofmap = Vec::with_capacity(row_fold * col_fold);
-    let mut ifmap_reads = 0u64;
-    let mut filter_reads = 0u64;
-    let mut ofmap_writes = 0u64;
-    let mut stats = FoldStats::default();
+impl Skeleton for Is {
+    fn fold_dims(&self, op: &Operands) -> (usize, usize) {
+        let (_, sr) = op.ifmap.dim();
+        let sc = op.ifmap.nrows();
+        (sr, sc)
+    }
 
-    for fc in 0..col_fold {
-        for fr in 0..row_fold {
-            let k0 = fr * h;
-            let k1 = (k0 + h).min(sr);
-            let m0 = fc * w;
-            let m1 = (m0 + w).min(sc);
+    fn build_fold(&self, op: &Operands, fr: usize, fc: usize, h: usize, w: usize) -> FoldOutput {
+        let (sc, sr) = op.ifmap.dim();
+        let t = op.filter.ncols();
+        let trans = op.ifmap.t().to_owned();
+        let k0 = fr * h;
+        let k1 = (k0 + h).min(sr);
+        let m0 = fc * w;
+        let m1 = (m0 + w).min(sc);
 
-            // Ifmap: the stationary operand, filled in reverse order.
-            ifmap_reads += ((k1 - k0) * (m1 - m0)) as u64;
-            let mut block = pad_rows(pad_cols(sub(&trans, k0, k1, m0, m1), w), h);
-            block = flip_rows(&block);
-            let demand = vcat(vec![block, gap(h + w + t - 2, w)]);
-            let cycles = demand.nrows() + demand.ncols() - 1;
-            let mac_used = (k1 - k0).min(h) * (m1 - m0).min(w);
-            stats.record(mac_used, t, h, w, cycles);
-            ifmap.push(demand);
+        // Ifmap: the stationary operand, filled in reverse order.
+        let ifmap_reads = ((k1 - k0) * (m1 - m0)) as u64;
+        let mut block = pad_rows(pad_cols(sub(&trans, k0, k1, m0, m1), w), h);
+        block = flip_rows(&block);
+        let ifmap = vcat(vec![block, gap(h + w + t - 2, w)]);
+        let cycles = ifmap.nrows() + ifmap.ncols() - 1;
+        let mac_used = (k1 - k0).min(h) * (m1 - m0).min(w);
+        let mapping_eff = mac_used as f64 / (h * w) as f64;
+        let compute_util = (mac_used * t) as f64 / (h * w * cycles) as f64;
 
-            // Filter: loaded first, drained last, then skewed.
-            filter_reads += ((k1 - k0) * t) as u64;
-            let block = pad_cols(sub(&op.filter, k0, k1, 0, t).t().to_owned(), h);
-            filter.push(skew(&vcat(vec![gap(h, h), block, gap(w - 1, h)])));
+        // Filter: loaded first, drained last, then skewed.
+        let filter_reads = ((k1 - k0) * t) as u64;
+        let block = pad_cols(sub(&op.filter, k0, k1, 0, t).t().to_owned(), h);
+        let filter = skew(&vcat(vec![gap(h, h), block, gap(w - 1, h)]));
 
-            // Ofmap: transposed back so each column drains one filter result.
-            ofmap_writes += ((m1 - m0) * t) as u64;
-            let block = pad_cols(sub(&op.ofmap, m0, m1, 0, t).t().to_owned(), w);
-            ofmap.push(skew(&vcat(vec![gap(2 * h - 1, w), block])));
+        // Ofmap: transposed back so each column drains one filter result.
+        let ofmap_writes = ((m1 - m0) * t) as u64;
+        let block = pad_cols(sub(&op.ofmap, m0, m1, 0, t).t().to_owned(), w);
+        let ofmap = skew(&vcat(vec![gap(2 * h - 1, w), block]));
+
+        FoldOutput {
+            ifmap,
+            filter,
+            ofmap,
+            ifmap_reads,
+            filter_reads,
+            ofmap_writes,
+            mapping_eff,
+            compute_util,
         }
     }
+}
 
-    Schedule {
-        ifmap: vcat(ifmap),
-        filter: vcat(filter),
-        ofmap: vcat(ofmap),
-        ifmap_reads,
-        filter_reads,
-        ofmap_writes,
-        mapping_eff: mean(&stats.mapping_eff),
-        compute_util: mean(&stats.compute_util),
-        folds: row_fold * col_fold,
-    }
+pub(crate) fn is(op: &Operands, h: usize, w: usize) -> Schedule {
+    drive(&Is, op, h, w)
 }
 
 #[cfg(test)]
@@ -371,11 +421,7 @@ mod tests {
             rows: [216, 132, 176],
             reads: [(384, 192, 384), (384, 384, 144), (128, 384, 384)],
             mapping_eff: [1.0, 1.0, 1.0],
-            compute_util: [
-                0.380_952_380_952_380_9,
-                0.727_272_727_272_727_3,
-                0.48,
-            ],
+            compute_util: [0.380_952_380_952_380_9, 0.727_272_727_272_727_3, 0.48],
         },
         Reference {
             m: 7,

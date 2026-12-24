@@ -30,6 +30,21 @@ impl Operands {
         }
     }
 
+    /// First element id of each operand, in `(ifmap, filter, ofmap)` order.
+    ///
+    /// The ids are dense across the whole GEMM, but a layout permutes one
+    /// operand on its own: [`permuted_id`] and [`group_of`] take a local index,
+    /// so callers rebase before addressing and add the base back afterwards.
+    ///
+    /// [`permuted_id`]: crate::sim::memory::permuted_id
+    /// [`group_of`]: crate::sim::memory::group_of
+    pub(crate) fn bases(&self) -> [i64; 3] {
+        let (m, k) = self.ifmap.dim();
+        let n = self.filter.ncols();
+        let (m, k, n) = (m as i64, k as i64, n as i64);
+        [0, m * k, m * k + k * n]
+    }
+
     /// Number of elements each operand holds, in `(ifmap, filter, ofmap)` order.
     #[cfg(test)]
     pub(crate) fn sizes(&self) -> (usize, usize, usize) {

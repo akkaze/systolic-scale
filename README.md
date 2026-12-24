@@ -1,21 +1,42 @@
-# systolic-scale
+# TensorCore-Sim
 
 **English** | [简体中文](README.zh-CN.md)
 
-A systolic-array accelerator simulator with a **cycle-accurate
+A matrix-multiplication accelerator simulator with a **cycle-accurate
 DRAM backend** powered by [Ramulator 2.1] through its *interactive* interface.
-One call runs the simulation and returns performance — no external binaries
-to build or wire up.
+The accelerator is described by an implementation tree: a **family** (systolic
+array, microscaling tensor core) and, inside it, the concrete variant
+(dataflow, array shape, MX parameters). One call runs the simulation and returns
+performance — no external binaries to build or wire up.
 
 [Ramulator 2.1]: https://github.com/CMU-SAFARI/ramulator2
 
 ## What it models
 
-- **Array**: `height x width` MAC array driven by SCALE-Sim style **demand
-  matrices** — operands are folded into array-sized chunks, skewed for the
-  systolic pipeline, and every demand row costs exactly one cycle. For `ws`,
-  `os` and `is` the cycle counts, SRAM access counts, mapping efficiency and
-  compute utilization match SCALE-Sim's reports bit for bit.
+The accelerator is a two-level tree: a **family** and, inside it, the family's
+own variant. `as`/`ws`/`os` are dataflows of the systolic family, not siblings
+of another engine.
+
+- **Systolic array** (`--impl systolic`, the default): `height x width` MAC
+  array driven by SCALE-Sim style **demand matrices** — operands are folded into
+  array-sized chunks, skewed for the systolic pipeline, and every demand row
+  costs exactly one cycle. For `ws`, `os` and `is` the cycle counts, SRAM access
+  counts, mapping efficiency and compute utilization match SCALE-Sim's reports
+  bit for bit.
+- **Broadcast outer product** (`--impl outer`): a parameterised `rows x cols`
+  output-stationary array. Each cycle broadcasts one activation and one weight
+  vector directly to every PE, with no systolic wavefront fill/drain. With the
+  32x32 default one activation value feeds the 32 MACs of its row and one
+  weight feeds the 32 MACs of its column in the same cycle: row/column spatial
+  reuse, not reuse carried across cycles.
+  `--height` / `--width` override the default 32x32 tile and `--pipe-regs`
+  selects the fixed result latency (zero for an ideal same-cycle result).
+- **MX tensor core** (`--impl mxcore`): MXCore's microscaling dot-product array
+  — `vector_size x npe` lanes over `E5M2`/`E4M3`/`FP6`/`FP4` operands with one
+  `E8M0` scale per 32-element block, FP32 accumulation, an optional FP32→MX
+  output quantizer, and the `M/Reuse x N/NPE` tile loop with its `IterCount`
+  register. See [docs/implementations.md](docs/implementations.md) for the
+  cycle formulas of all three families.
 - **Dataflows**: `ws`, `os`, `is`, and four hybrids: **`as-os`** (activations
   and partial sums pinned — the natural mapping for LLM **decode**),
   `ws-os` (batched decode), **`rs`** (Eyeriss-style row stationary) and
@@ -50,40 +71,50 @@ field:
 | `eyeriss-rs`  | rs    | 12x14  | 108KiB| 2    | 64      | row-stationary      |
 | `dual-stationary` | ws-is | 16x16 | 256KiB | 2 | 128    | compute-bound bound |
 
+Other families have their own templates: `outer-32x32` (broadcast outer
+product) and `mxcore-32x32` / `mxcore-16x64` / `mxcore-8x128` (microscaling).
+Every shape remains overridable; 32 is a default, not a hard-coded constant.
+
 ## Usage
 
 ```bash
 # List templates
-systolic-scale presets
+tensorcore presets
 
 # Run one simulation and print performance immediately
-systolic-scale gemm --preset llm-decode --m 1 --n 1024 --k 1024
+tensorcore gemm --preset llm-decode --m 1 --n 1024 --k 1024
 
 # MTP decode: the token count is `--m`, defaulting to the template's 4
-systolic-scale gemm --preset llm-mtp-decode --n 1024 --k 1024
-systolic-scale gemm --preset llm-mtp-decode --m 8 --n 1024 --k 1024
+tensorcore gemm --preset llm-mtp-decode --n 1024 --k 1024
+tensorcore gemm --preset llm-mtp-decode --m 8 --n 1024 --k 1024
 
 # Override any template parameter
-systolic-scale gemm --preset scale-ws --height 32 --width 8 --sram-kb 512 \
+tensorcore gemm --preset scale-ws --height 32 --width 8 --sram-kb 512 \
     --dataflow ws-os --m 1024 --n 1024 --k 1024
 
+# Parameterised broadcast outer product: 16x64 tile, seven-cycle MAC latency
+tensorcore gemm --preset outer-32x32 --height 16 --width 64 --pipe-regs 7 \
+    --m 128 --n 128 --k 128
+
 # Convolution (lowered to GEMM via im2col), JSON output
-systolic-scale conv --h 56 --w 56 --c 64 --k 64 --r 3 --s 3 --json
+tensorcore conv --h 56 --w 56 --c 64 --k 64 --r 3 --s 3 --json
 ```
 
 Library:
 
 ```rust
-use systolic_scale::{simulate, Gemm, SimConfig};
+use tensorcore_sim::{simulate, Gemm, Implementation, SimConfig};
 
 let mut cfg = SimConfig::default();
 cfg.memory.dram_config = "configs/ddr4_2400.yaml".into();
-cfg.array.height = 16;
-cfg.array.width = 16;
+if let Implementation::Systolic(array) = &mut cfg.implementation {
+    array.height = 16;
+    array.width = 16;
+}
 
 let stats = simulate(&cfg, Gemm::new(1024, 1024, 1024))?;
 println!("{}", stats);
-# Ok::<(), systolic_scale::Error>(())
+# Ok::<(), tensorcore_sim::Error>(())
 ```
 
 ## DRAM configuration
@@ -98,19 +129,21 @@ python -m ramulator export my_config.py -o hbm3.yaml
 ## Docs
 
 The documentation site lives in `docs/` (MkDocs Material + D2 diagrams) and is
-published at <https://akkaze.github.io/systolic-scale/>.
+published at <https://akkaze.github.io/tensorcore-sim/>.
 
 ## Notes on the model
 
-- Compute time is one cycle per demand-matrix row; DRAM time is simulated.
-  `compute cycles` is reported as the 0-based index of the last row, which is
-  what SCALE-Sim prints as `Total Cycles`.
+- For a systolic run, compute time is one cycle per demand-matrix row; for MX
+  and outer-product runs it comes from their tile / issue formulas. DRAM time
+  is simulated. `compute cycles` is the 0-based index of the final result,
+  matching SCALE-Sim's `Total Cycles` convention for systolic runs.
 - Operand residency is what separates the hybrid dataflows: `ws` keeps nothing
   pinned, `ws-os` pins the filter, `ws-is` pins both operands, `is` and `as-os`
   pin the activations, and `as-os` additionally keeps the partial sums in the
   array. Pinned lines are fetched once and bypass the on-chip buffer, so they
   only change DRAM traffic once the working set outgrows the SRAM.
-- Outputs are written back once at the end (`M*N*elem_bytes`).
+- Outputs are written back once at the end, sized by the accumulator width
+  (`M * N * acc_bytes`), independent of activation/weight precision.
 
 ## License
 

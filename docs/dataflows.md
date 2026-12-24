@@ -36,20 +36,19 @@
 每个 PE 在 `m` 内循环中固定一份权重，激活沿行向右流动，部分和沿列向下累积。
 
 ```d2
+direction: down
 a: "激活 A[m,k]" {
   shape: cylinder
-  style.fill: "#ccfbf1"
+  style.fill: transparent
   style.stroke: "#2dd4bf"
-  style.font-color: "#134e4a"
 }
 
 arr: "WS 阵列 3×3\nw 驻留" {
   grid-rows: 3
   grid-columns: 3
   grid-gap: 6
-  style.fill: "#f8fafc"
+  style.fill: transparent
   style.stroke: "#2dd4bf"
-  style.font-color: "#134e4a"
 
   p00: "PE(0,0)\nw[0,0]"
   p01: "PE(0,1)\nw[0,1]"
@@ -64,9 +63,8 @@ arr: "WS 阵列 3×3\nw 驻留" {
 
 c: "输出 C[m,n]" {
   shape: hexagon
-  style.fill: "#e0f2fe"
+  style.fill: transparent
   style.stroke: "#38bdf8"
-  style.font-color: "#1e293b"
 }
 
 a -> arr.p00: 行注入
@@ -88,6 +86,7 @@ arr.p22 -> c
 每个 PE 的累加器在 `k` 循环中原地累加，激活沿行、权重沿列广播进来。
 
 ```d2
+direction: down
 a: "激活 A[m,k]"
 b: "权重 B[k,n]"
 
@@ -95,9 +94,8 @@ arr: "OS 阵列 3×3\nacc 驻留" {
   grid-rows: 3
   grid-columns: 3
   grid-gap: 6
-  style.fill: "#f8fafc"
+  style.fill: transparent
   style.stroke: "#f59e0b"
-  style.font-color: "#92400e"
 
   p00: "PE(0,0)\nacc[0,0]"
   p01: "PE(0,1)\nacc[0,1]"
@@ -112,9 +110,8 @@ arr: "OS 阵列 3×3\nacc 驻留" {
 
 c: "输出 C[m,n]" {
   shape: hexagon
-  style.fill: "#fef3c7"
+  style.fill: transparent
   style.stroke: "#f59e0b"
-  style.font-color: "#92400e"
 }
 
 b -> arr.p00: 列广播\n每列同理
@@ -130,15 +127,15 @@ arr -> c: 累加结束写回
 每个 PE 固定一份激活，权重自右向左流过阵列。
 
 ```d2
+direction: down
 b: "权重 B[k,n] 流式"
 
 arr: "IS 阵列 3×3\na 驻留" {
   grid-rows: 3
   grid-columns: 3
   grid-gap: 6
-  style.fill: "#f8fafc"
+  style.fill: transparent
   style.stroke: "#2dd4bf"
-  style.font-color: "#134e4a"
 
   p00: "PE(0,0)\na[0,0]"
   p01: "PE(0,1)\na[0,1]"
@@ -153,9 +150,8 @@ arr: "IS 阵列 3×3\na 驻留" {
 
 c: "输出 C[m,n]" {
   shape: hexagon
-  style.fill: "#e0f2fe"
+  style.fill: transparent
   style.stroke: "#38bdf8"
-  style.font-color: "#1e293b"
 }
 
 b -> arr.p02: 自右注入
@@ -170,26 +166,24 @@ arr.p00 -> c
 ## AS-OS：面向 LLM decode 的混合架构
 
 ```d2
+direction: down
 x: "激活 A[m,k]\n在阵列中固定" {
   shape: cylinder
-  style.fill: "#ccfbf1"
+  style.fill: transparent
   style.stroke: "#2dd4bf"
-  style.font-color: "#134e4a"
 }
 
 w: "权重 B[k,n]\n流式，占主导带宽" {
-  style.fill: "#ffffff"
+  style.fill: transparent
   style.stroke: "#38bdf8"
-  style.font-color: "#1e293b"
 }
 
 arr: "AS-OS 阵列 3×3\nx 固定 + acc 原地累加" {
   grid-rows: 3
   grid-columns: 3
   grid-gap: 6
-  style.fill: "#f8fafc"
+  style.fill: transparent
   style.stroke: "#2dd4bf"
-  style.font-color: "#134e4a"
 
   p00: "PE(0,0)\nacc[0,0]"
   p01: "PE(0,1)\nacc[0,1]"
@@ -204,9 +198,8 @@ arr: "AS-OS 阵列 3×3\nx 固定 + acc 原地累加" {
 
 c: "输出 C[m,n]" {
   shape: hexagon
-  style.fill: "#e0f2fe"
+  style.fill: transparent
   style.stroke: "#38bdf8"
-  style.font-color: "#1e293b"
 }
 
 x -> arr.p00: 广播到全部 PE
@@ -254,20 +247,19 @@ filter 逐拍流过，因此 `B_K` 就是阵列高度，不需要按 SRAM 预算
 条乘加通道，信号流是「1 → `B_M`」的扇出，硬件上是一条广播总线或组播 NoC。
 
 ```d2
+direction: down
 x: "x_tile[kk] 标量" {
   shape: cylinder
-  style.fill: "#ccfbf1"
+  style.fill: transparent
   style.stroke: "#2dd4bf"
-  style.font-color: "#134e4a"
 }
 
 lanes: "MAC 通道矩阵 1×B_M\nacc 每 lane 驻留" {
   grid-rows: 1
   grid-columns: 4
   grid-gap: 6
-  style.fill: "#f8fafc"
+  style.fill: transparent
   style.stroke: "#2dd4bf"
-  style.font-color: "#134e4a"
 
   l0: "lane 0\nacc[0] += w[0][kk] · x"
   l1: "lane 1\nacc[1] += w[1][kk] · x"
@@ -288,15 +280,15 @@ lanes -> out: K 循环结束后写回
 MAC 通道，一行是累加器，三者按列对齐。
 
 ```d2
+direction: down
 src: "x_tile[kk]"
 
 fan: "" {
   grid-rows: 3
   grid-columns: 4
   grid-gap: 6
-  style.fill: "#f8fafc"
+  style.fill: transparent
   style.stroke: "#2dd4bf"
-  style.font-color: "#134e4a"
 
   b0: "总线端口 p0"
   b1: "总线端口 p1"
@@ -335,26 +327,24 @@ fan.l3 -> fan.a3
 权重在 `m` 循环开始时取一次并固定在每个 PE 内，激活沿行广播，累加器原地累加。
 
 ```d2
+direction: down
 w: "权重 B[k,n]\n在 m 循环内固定" {
   shape: cylinder
-  style.fill: "#ccfbf1"
+  style.fill: transparent
   style.stroke: "#2dd4bf"
-  style.font-color: "#134e4a"
 }
 
 a: "激活 A[m,k] 流式" {
-  style.fill: "#ffffff"
+  style.fill: transparent
   style.stroke: "#38bdf8"
-  style.font-color: "#1e293b"
 }
 
 arr: "WS-OS 阵列 3×3\nw 驻留 + acc 驻留" {
   grid-rows: 3
   grid-columns: 3
   grid-gap: 6
-  style.fill: "#f8fafc"
+  style.fill: transparent
   style.stroke: "#2dd4bf"
-  style.font-color: "#134e4a"
 
   p00: "PE(0,0)\nw[0,0] · acc[0,0]"
   p01: "PE(0,1)\nw[0,1] · acc[0,1]"
@@ -369,9 +359,8 @@ arr: "WS-OS 阵列 3×3\nw 驻留 + acc 驻留" {
 
 c: "输出 C[m,n]" {
   shape: hexagon
-  style.fill: "#e0f2fe"
+  style.fill: transparent
   style.stroke: "#38bdf8"
-  style.font-color: "#1e293b"
 }
 
 w -> arr.p00: m 循环开始取一次
@@ -389,6 +378,7 @@ arr.p22 -> c
 是按 `r + c` 递增的对角波前，颜色越深表示 `t` 越大。
 
 ```d2
+direction: down
 classes: {
   t0: {
     style: {
@@ -424,9 +414,8 @@ pe: 4×4 阵列 · t = r + c {
   grid-rows: 4
   grid-columns: 4
   grid-gap: 6
-  style.fill: "#ffffff"
+  style.fill: transparent
   style.stroke: "#2dd4bf"
-  style.font-color: "#134e4a"
 
   a00: "PE(0,0)\nt=0" {class: t0}
   a01: "PE(0,1)\nt=1" {class: t0}
@@ -455,25 +444,25 @@ pe: 4×4 阵列 · t = r + c {
 
 ## 模板一览
 
-| preset        | 数据流 | 阵列   | SRAM   | 元素 | B/cycle |
-|---------------|--------|--------|--------|------|---------|
-| `scale-ws`    | ws     | 16x16  | 256KiB | 4    | 64      |
-| `scale-os`    | os     | 16x16  | 256KiB | 4    | 64      |
-| `scale-is`    | is     | 16x16  | 256KiB | 4    | 64      |
-| `llm-decode`  | as-os  | 32x16  | 512KiB | 2    | 128     |
-| `llm-mtp-decode` | as-os | 32x32 | 1MiB  | 2    | 256     |
-| `llm-prefill` | ws     | 32x32  | 1MiB   | 2    | 256     |
-| `eyeriss-rs`  | rs     | 12x14  | 108KiB | 2    | 64      |
-| `dual-stationary` | ws-is | 16x16 | 256KiB | 2  | 128     |
+| preset        | 数据流 | 阵列   | SRAM   | 数据通路 | B/cycle |
+|---------------|--------|--------|--------|----------|---------|
+| `scale-ws`    | ws     | 16x16  | 256KiB | fp32     | 64      |
+| `scale-os`    | os     | 16x16  | 256KiB | fp32     | 64      |
+| `scale-is`    | is     | 16x16  | 256KiB | fp32     | 64      |
+| `llm-decode`  | as-os  | 32x16  | 512KiB | fp16     | 128     |
+| `llm-mtp-decode` | as-os | 32x32 | 1MiB  | fp16     | 256     |
+| `llm-prefill` | ws     | 32x32  | 1MiB   | fp16     | 256     |
+| `eyeriss-rs`  | rs     | 12x14  | 108KiB | fp16     | 64      |
+| `dual-stationary` | ws-is | 16x16 | 256KiB | fp16     | 128     |
 
 ```bash
 # 模板 + 任意覆盖
-systolic-scale gemm --preset llm-decode --width 32 --sram-kb 1024 \
+tensorcore gemm --preset llm-decode --width 32 --sram-kb 1024 \
     --m 1 --n 4096 --k 4096
 
 # MTP decode：token 数就是 M，省略 --m 时取模板默认值（4）
-systolic-scale gemm --preset llm-mtp-decode --n 4096 --k 4096
-systolic-scale gemm --preset llm-mtp-decode --m 8 --n 4096 --k 4096
+tensorcore gemm --preset llm-mtp-decode --n 4096 --k 4096
+tensorcore gemm --preset llm-mtp-decode --m 8 --n 4096 --k 4096
 ```
 
 自定义数据流名也接受：`ws`、`os`、`is`、`ws-os`（别名 `hybrid`、`wsos`）、

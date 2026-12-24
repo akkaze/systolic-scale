@@ -1,8 +1,9 @@
 # Rust API
 
 ```rust
-use systolic_scale::{
-    simulate, ArchPreset, Dataflow, Gemm, Conv2d, SimConfig, Simulator, Stats, PRESETS,
+use tensorcore_sim::{
+    simulate, ArchPreset, Dataflow, Datapath, Gemm, Conv2d, Implementation,
+    OuterProductConfig, SimConfig, Simulator, Stats, PRESETS,
 };
 ```
 
@@ -13,7 +14,8 @@ let stats = simulate(&cfg, Gemm::new(1024, 1024, 1024))?;
 println!("{stats}");
 ```
 
-`simulate` 内部构造 `Simulator`、跑完一次交互式仿真并返回 [`Stats`]。
+`simulate` 按 `Implementation` family 分派到脉动、MX 或广播外积引擎，跑完一次
+交互式 DRAM 仿真并返回 [`Stats`]。`Simulator` 仍可用于显式控制脉动 family。
 
 ## 分步控制
 
@@ -26,36 +28,57 @@ let stats: Stats = sim.run()?;
 ## 配置
 
 ```rust
-use systolic_scale::{Dataflow, SimConfig};
+use tensorcore_sim::{Dataflow, Datapath, Implementation, SimConfig};
 
 let mut cfg = SimConfig::default();
-cfg.array.height = 32;
-cfg.array.width = 16;
-cfg.array.dataflow = Dataflow::WsOs;   // 或 "ws-os".parse()?
+if let Implementation::Systolic(array) = &mut cfg.implementation {
+    array.height = 32;
+    array.width = 16;
+    array.dataflow = Dataflow::WS_OS;   // 或 "ws-os".parse()?
+}
 cfg.memory.sram_kb = 512;
-cfg.memory.elem_bytes = 2;             // fp16
+cfg.memory.datapath = Datapath::Fp16;  // fp16 激活/权重, f32 累加器
 cfg.memory.bytes_per_cycle = 128.0;
 cfg.memory.dram_config = "configs/ddr4_2400.yaml".into();
 cfg.double_buffer = true;
 ```
 
+`MemoryConfig` 上有 `act_bits()` / `weight_bits()` / `acc_bits()` 三个访问器，
+分别返回激活、权重、累加器的位宽；引擎按位计算 cache line 占用，因此 int4
+权重天然以 0.5 字节参与流量统计。`elem_bytes()` 是遗留的激活字节数访问器
+（向上取整），仅用于兼容。
+
+广播外积使用自己的 family 配置，行列数与固定结果延迟都是普通字段：
+
+```rust
+use tensorcore_sim::{Implementation, OuterProductConfig};
+
+cfg.implementation = Implementation::OuterProduct(OuterProductConfig {
+    rows: 16,
+    cols: 64,
+    pipe_regs: 7,
+});
+```
+
 ## 架构模板
 
 ```rust
-use systolic_scale::ArchPreset;
+use tensorcore_sim::ArchPreset;
 
 let t = ArchPreset::get("llm-decode").unwrap();
 let mut cfg = t.to_config("configs/ddr4_2400.yaml");
 
 // 模板只是默认值，任意字段都可以覆盖
-cfg.array.width = 32;
+if let tensorcore_sim::Implementation::Systolic(array) = &mut cfg.implementation {
+    array.width = 32;
+}
 cfg.memory.sram_kb = 1024;
 ```
 
 ## 卷积
 
 ```rust
-use systolic_scale::Conv2d;
+use tensorcore_sim::Conv2d;
 
 let conv = Conv2d {
     h: 56, w: 56, c: 64, k: 64,
@@ -68,19 +91,30 @@ let stats = simulate(&cfg, gemm)?;
 ## 类型关系（UML + 端口）
 
 ```d2
+direction: down
+
 SimConfig: {
   shape: class
-  +array: ArrayConfig
+  +implementation: Implementation
   +memory: MemoryConfig
   +double_buffer: bool
+}
+
+Implementation: {
+  shape: class
+  +Systolic(ArrayConfig)
+  +MxCore(MxConfig)
+  +OuterProduct(OuterProductConfig)
 }
 
 Simulator: {
   shape: class
   -cfg: SimConfig
   -policy: Compute
+  -clustering: Clustering
   -dram: Dram
-  -scratchpad: Scratchpad
+  -sram: Sram
+  -layout: TensorLayout
   +run(): Stats
 }
 
@@ -91,7 +125,8 @@ Stats: {
   +bandwidth_utilization: f64
 }
 
-SimConfig.array -> Simulator.cfg: 几何/数据流
+SimConfig.implementation -> Implementation: family / variant
+SimConfig.implementation -> Simulator.cfg: 几何/数据流
 SimConfig.memory -> Simulator.dram: DRAM 配置
 Simulator.run -> Stats: 返回
 ```
@@ -104,12 +139,19 @@ pub struct Stats {
     pub array_height: usize, pub array_width: usize,
     pub dataflow: String,
     pub folds: u64, pub macs: u64, pub ops: u64,
-    pub compute_cycles: u64, pub stall_cycles: u64, pub total_cycles: u64,
+    pub compute_cycles: u64, pub stall_cycles: u64,
+    pub sram_cycles: u64,
+    pub layout_conversion_bytes: u64, pub layout_conversion_cycles: u64,
+    pub total_cycles: u64,
     pub total_time_ns: f64,
+    pub clusters: usize, pub split: String,
+    pub sram_banks: usize, pub sram_bank_width_b: usize,
+    pub layout: TensorLayout,
     pub dram_read_bytes: u64, pub dram_write_bytes: u64,
     pub dram_read_requests: u64, pub dram_write_requests: u64,
     pub sram_ifmap_reads: u64, pub sram_filter_reads: u64, pub sram_ofmap_writes: u64,
     pub sram_hits: u64, pub sram_misses: u64,
+    pub sram_conflicted_rows: u64, pub sram_peak_bank_load: usize,
     pub mapping_efficiency: f64,
     pub compute_utilization: f64,
     pub overall_utilization: f64,
@@ -121,16 +163,74 @@ pub struct Stats {
 `Stats` 实现了 `Display`（人读）与 `Serialize`（JSON）。派生指标在
 `finalize` 中由原始计数器计算：
 
-- `total_cycles = compute_cycles + stall_cycles`
-- `overall_utilization = macs / (total_cycles · H · W)`
+- `total_cycles = compute_cycles + stall_cycles + sram_cycles + layout_conversion_cycles`
+- `overall_utilization = macs / (total_cycles · implementation.peak_macs_per_cycle)`
 - `bandwidth_utilization = 字节数 / (total_cycles · bytes_per_cycle)`
 - `achieved_gops = ops / total_time_ns`
 
-`mapping_efficiency` 与 `compute_utilization` 直接来自 demand 矩阵的逐 fold 平均
-（与 SCALE-Sim 报告同口径），`compute_cycles` 是 demand 矩阵最后一行对应的 0 基
-下标。
+脉动 family 的 `mapping_efficiency` 与 `compute_utilization` 来自 demand 矩阵的
+逐 fold 平均（与 SCALE-Sim 同口径）；MX 与 outer 使用各自的 tile / 发射槽公式。
+三者的 `compute_cycles` 都是最终结果的 0 基周期下标。
 
 ## 错误处理
 
 `Error::Dram(String)` 表示 DRAM 配置加载失败或请求长时间无法完成。配置路径无效、
 YAML 缺少必需字段都会返回该错误。
+
+## 功能计算：`Arithmetic` trait 与 PE
+
+除了时序仿真，`sim` 模块还暴露了一套**功能正确**的 GEMM/点积计算，用 `Arithmetic`
+trait 描述 PE 的乘加行为，可用于验证混合精度结果或做单元测试。
+
+```rust
+use tensorcore_sim::sim::{gemm, dot, Arithmetic, Fp16xInt4, Fp32, F16, I4, Pe};
+
+// 同质 fp32 GEMM
+let a = [1.0f32, 2.0, 3.0, 4.0, 5.0, 6.0];   // 2x3
+let b = [7.0f32, 8.0, 9.0, 10.0, 11.0, 12.0]; // 3x2 (row-major)
+let c = gemm::<Fp32>(&a, &b, 2, 3, 2);
+assert_eq!(c, vec![58.0, 64.0, 139.0, 154.0]);
+
+// 混合精度：fp16 激活 × int4 权重 → f32 累加器
+let a16 = [F16::from_f32(1.0), F16::from_f32(2.0), F16::from_f32(3.0),
+           F16::from_f32(4.0), F16::from_f32(5.0), F16::from_f32(6.0)];
+let b4 = [I4::new(7), I4::new(-8), I4::new(7), I4::new(-8), I4::new(7), I4::new(-8)];
+let c = gemm::<Fp16xInt4>(&a16, &b4, 2, 3, 2);
+// C[0,0] = 1*7+2*7+3*7 = 42; C[0,1] = 1*(-8)+2*(-8)+3*(-8) = -48
+assert!(c.iter().zip([42.0, -48.0, 105.0, -120.0]).all(|(&x, e)| (x - e).abs() < 1e-2));
+```
+
+### `Arithmetic` trait
+
+```rust
+pub trait Arithmetic {
+    type A;      // 激活类型
+    type B;      // 权重类型
+    type Prod;   // 乘积类型
+    type Acc;    // 累加器类型
+    fn zero() -> Self::Acc;
+    fn mul(a: Self::A, b: Self::B) -> Self::Prod;
+    fn add(acc: Self::Acc, prod: Self::Prod) -> Self::Acc;
+    fn mac(acc: Self::Acc, a: Self::A, b: Self::B) -> Self::Acc {
+        Self::add(acc, Self::mul(a, b))
+    }
+}
+```
+
+四个关联类型相互独立，因此 `Fp16xInt4` 的 `A = F16`、`B = I4`、`Acc = f32`。
+内置实现：`Fp32`、`Fp64`、`I32`、`Fp16`、`Fp16xInt4`、`Int8xInt4`。
+自定义只需实现 `mul` 与 `add`，`mac` 有默认体。
+
+### `Pe` 与辅助函数
+
+- `Pe<A: Arithmetic>::mac(a, b)`：向累加器写入一次乘加。
+- `Pe::accumulator() -> A::Acc` / `Pe::reset()`：读取 / 清零累加器。
+- `gemm<A>(a, b, m, k, n)`：完整 GEMM（B 为 k×n 行主序）。
+- `dot<A>(a, b)`：单 PE 点积。
+
+### 元素类型
+
+| 类型 | 说明 | 关键方法 |
+|------|------|----------|
+| `F16(u16)` | IEEE binary16 | `from_f32` / `to_f32`（round-to-nearest-even） |
+| `I4(i8)` | signed 4-bit，`new()` 自动 clamp 到 `[-8, 7]` | `to_i32` / `to_f32` |

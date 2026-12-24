@@ -1,0 +1,59 @@
+/* Figure behaviour shared by every page.
+ *
+ * Two problems are solved here:
+ *
+ * 1. Light and dark. Vector figures exported from Typst have baked-in colors,
+ *    so they are generated twice and swapped with the palette. Diagrams from
+ *    the d2 plugin already carry a `d2-light` / `d2-dark` pair, handled by the
+ *    plugin stylesheet.
+ * 2. Narrow screens. A figure keeps its aspect ratio and never overflows the
+ *    content column; detail-heavy figures stay swipeable at a readable size
+ *    instead of shrinking to unreadable text.
+ */
+
+.md-typeset figure.fig {
+  margin: 1.2rem 0;
+}
+
+.md-typeset figure.fig > img {
+  display: block;
+  margin: 0 auto;
+  max-width: 100%;
+  height: auto;
+}
+
+/* Light/dark pair of the same vector figure. */
+.md-typeset .fig-dark {
+  display: none;
+}
+
+[data-md-color-scheme="slate"] .md-typeset .fig-light {
+  display: none;
+}
+
+[data-md-color-scheme="slate"] .md-typeset .fig-dark {
+  display: block;
+}
+
+/* Diagrams are inlined SVG: keep them inside the column at any width. */
+.md-typeset div.d2 {
+  overflow-x: auto;
+}
+
+.md-typeset div.d2 > svg {
+  width: 100%;
+  height: auto;
+}
+
+@media screen and (max-width: 44.9375em) {
+  .md-typeset figure.fig {
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+  }
+
+  /* Below this width the labels of a detail figure get too small; let the
+     reader swipe sideways instead. */
+  .md-typeset figure.fig > img {
+    min-width: 26rem;
+  }
+}
