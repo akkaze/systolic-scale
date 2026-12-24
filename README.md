@@ -126,6 +126,64 @@ DDR4-2400, 1 channel). Generate others with the Ramulator Python package:
 python -m ramulator export my_config.py -o hbm3.yaml
 ```
 
+## Source layout
+
+Each implementation family owns its directories; the shared storage parts and
+datapath sit above them. `config/{systolic,mx,outer}` hold only that family's
+parameters and templates, `sim/{systolic,mx,outer}` only its timing model, and
+`stats/` keeps the family-specific detail (`mx.rs`, `outer.rs`) apart as well.
+
+```text
+src/
+  lib.rs            one-shot simulate() entry point and public re-exports
+  main.rs           thin binary shell -> cli::run()
+  cli/
+    mod.rs          sub-command dispatch
+    args.rs         clap flags and config resolution (templates / SCALE cfg / overrides)
+    report.rs       text and JSON output
+  config/
+    mod.rs          Implementation tree / MemoryConfig / SimConfig (shared)
+    datapath.rs     PE datapath: activation / weight / accumulator element types
+    memory.rs       SramConfig, TensorLayout, SplitAxis
+    systolic/       systolic family
+      mod.rs        ArrayConfig (geometry + dataflow + clusters)
+      dataflow.rs   dataflow enum and parsing
+      presets.rs    parameterised architecture templates
+      scale_ini.rs  .cfg (INI) compatibility reader
+    mx/             MX tensor-core family
+      mod.rs        MxConfig / MxFormat (MX element formats, E8M0 scaling)
+      presets.rs    MXCore templates
+    outer/          broadcast outer-product family
+      mod.rs        OuterProductConfig (tile geometry + fixed MAC latency)
+      presets.rs    outer-product templates
+  sim/
+    mod.rs          per-family dispatch run(), Error, public exports
+    systolic/
+      mod.rs        Simulator export
+      engine.rs     row-by-row demand driving and cycle accounting
+      cluster.rs    multi-cluster split (M / N / K) and replication
+      operands.rs   operand matrices (ndarray, element id is the address)
+      schedule.rs   demand-matrix skeletons (ws / os / is) and fold stats
+      compute/
+        arithmetic.rs  Arithmetic trait (mixed-precision MAC) and F16/I4
+        pe.rs          Pe<Arithmetic> plus gemm/dot functional compute
+    mx/mod.rs       MXCore tile loop (analytic)
+    outer/mod.rs    broadcast outer product: issue slots + fixed MAC latency
+    memory/         storage parts (shared by all families)
+      dram.rs         Ramulator driver (per-channel bytes from addresses)
+      dram_config.rs  channel count / interleave granularity YAML rewrite
+      layout.rs       element id -> address: contiguous or channelled
+      sram/           on-chip buffer: capacity, LRU, per-cycle bank conflicts
+      read_buffer.rs  read request accounting
+      write_buffer.rs write request accounting
+  stats/
+    mod.rs          aggregated Stats and derived metrics
+    mx.rs           MX detail (tile loop, beats, operand bytes)
+    outer.rs        outer-product detail (issue slots, fan-out, bus widths)
+  workload/
+    gemm.rs / conv.rs  workload descriptions
+```
+
 ## Docs
 
 The documentation site lives in `docs/` (MkDocs Material + D2 diagrams) and is

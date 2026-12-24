@@ -283,8 +283,8 @@ pub enum TensorLayout {
   混合精度下各操作数 $\tau$ 不同：16 B 字宽下 fp16 是 8、int4 是 32、fp32 是 4；
 - `:<tau>` 显式固定，用于对照实验；`:0` 会被 CLI 直接拒绝。
 
-地址计算在 `sim/memory/layout.rs::permuted_id`，引擎在每次触发行时把元素 id 映射成
-张量内偏移（`engine::touch` / `ofmap_line`），所以同一元素永远得到同一地址，跨 burst 的
+地址计算集中在布局模块（`permuted_id`），引擎在每次触发行时把元素 id 映射成
+张量内偏移，所以同一元素永远得到同一地址，跨 burst 的
 行局部性不再失真。`requires_conversion()` 决定是否计一次入口重排：除 `contiguous`
 外都记 `2×` 张量字节数。
 

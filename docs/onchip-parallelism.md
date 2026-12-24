@@ -23,7 +23,7 @@
 | `--split` | `n` | 切分轴 $M$ / $N$ / $K$：决定子 GEMM 形状与复制因子，K 切还要写 partial 再读回归约 |
 
 默认 `--sram-banks 0` 时 `Sram::access(id, bytes)` 只回答命中与否，命中不占周期；
-打开 bank 后，每拍还要对同一行的访问地址打分（`banks.rs`），把最忙 bank 的
+打开 bank 后，每拍还要对同一行的访问地址打分，把最忙 bank 的
 `ceil(load / P_p)` 折算成额外周期，并统计冲突拍数与峰值负载。下面第 4 节的
 $B_{sram}$、$\gamma$ 因此可以直接扫参数验证。
 
@@ -87,7 +87,7 @@ p -> array: "复制 N_b bank + 阵列" {
 
 ## 2 布局与 τ：谁决定什么
 
-**布局**（`config/memory.rs` + `sim/memory/layout.rs`）：`TensorLayout` 直接选择当前脉动实现的
+**布局**：`TensorLayout` 直接选择当前脉动实现的
 地址生成器，不再存在 `Unified` 变体：
 
 | CLI | 地址结构 | 对应的并行实现 |
@@ -268,8 +268,7 @@ $$
 其中 $B_{agg}$ 是片外总带宽（8 通道、DDR4-2400 时为 $8\times13.6\approx108.8$ B/cycle，见
 [多通道与张量布局](memory-parallelism.md)）。
 
-实现上（`config/memory.rs` 的 `SplitAxis` + `sim/systolic/cluster.rs` +
-`sim/systolic/engine.rs`）：
+实现上（`SplitAxis` 加集群切分与引擎）：
 
 ```rust
 pub struct ArrayConfig {

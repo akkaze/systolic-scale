@@ -1,68 +1,10 @@
 # 设计
 
-> 本页是源码结构与周期记账细节；三种架构见[总览](implementations.md)，脉动的周期公式见
+> 本页讲周期记账、缓冲与地址映射；三种架构见[总览](implementations.md)，脉动的周期公式见
 > [脉动阵列](systolic.md)，逐数据流的阵列映射见[数据流与架构模板](dataflows.md)。
 
-## 源码结构
-
-三个实现族各占一个目录，共享的存储部件与数据通路放在它们之上：
-`config/systolic/`、`config/mx/`、`config/outer/` 只描述各自的参数与模板，
-`sim/systolic/`、`sim/mx/`、`sim/outer/` 只放各自的时序模型，
-`stats/` 里族特有的明细（`mx.rs` / `outer.rs`）也同样分开。
-
-```text
-src/
-  lib.rs            一次仿真入口 simulate() / 公共类型导出
-  main.rs           二进制薄壳 → cli::run()
-  cli/
-    mod.rs          子命令分发
-    args.rs         clap 参数与配置解析（模板 / SCALE cfg / 覆盖）
-    report.rs       文本与 JSON 输出
-  config/
-    mod.rs          Implementation 树 / MemoryConfig / SimConfig（三族共用）
-    datapath.rs     PE 数据通路：激活/权重/累加器元素类型
-    memory.rs       SramConfig（逻辑通道）、TensorLayout、SplitAxis
-    systolic/       脉动阵列族
-      mod.rs        ArrayConfig（几何 + 数据流 + 集群）
-      dataflow.rs   数据流枚举与解析
-      presets.rs    参数化架构模板
-      scale_ini.rs  .cfg（INI）兼容读取
-    mx/             MX 张量核族
-      mod.rs        MxConfig / MxFormat（MX 元素格式与 E8M0 换算）
-      presets.rs    MXCore 模板
-    outer/          广播外积族
-      mod.rs        OuterProductConfig（tile 几何 + 固定 MAC 延迟）
-      presets.rs    广播外积模板
-  sim/
-    mod.rs          按族分发 run()、Error、对外导出
-    systolic/
-      mod.rs        对外导出 Simulator
-      engine.rs     demand 逐行驱动与周期记账
-      cluster.rs    多集群切分（M / N / K）与复制因子
-      operands.rs   算子矩阵（ndarray，元素 id 即地址）
-      schedule.rs   demand 矩阵骨架（ws / os / is）与 fold 统计
-      compute/
-        arithmetic.rs Arithmetic trait（混合精度乘加）与元素类型 F16/I4
-        pe.rs         Pe<Arithmetic> 抽象 + gemm/dot 功能计算
-    mx/mod.rs       MXCore tile 循环（解析式）
-    outer/mod.rs    广播外积：发射槽 + 固定 MAC 延迟
-    memory/         存储部件（三族共用）
-      dram.rs           Ramulator 交互式驱动（按地址统计每通道流量）
-      dram_config.rs    通道数 / 交错粒度改写 YAML（--dram-channels）
-      layout.rs         元素 id → 地址：连续串行 / 通道化布局
-      sram/
-        mod.rs          片上缓冲：容量 + LRU + 逐拍 bank 冲突打分
-        banks.rs        逻辑通道（bank 数 / 字宽 / 端口）与冲突代价
-        lru.rs          64 B 行粒度的 LRU
-      read_buffer.rs    读请求计数
-      write_buffer.rs   写请求计数
-  stats/
-    mod.rs          汇总统计 Stats 与派生指标
-    mx.rs           MX 明细（tile 循环、beat 数、算子字节）
-    outer.rs        广播外积明细（发射槽、扇出、总线宽度）
-  workload/
-    gemm.rs / conv.rs 工作负载描述
-```
+源码目录树与模块职责不放在对外页面（容易随重构失效），见仓库 `README.md`
+的「Source layout」一节。
 
 ## 周期记账
 
