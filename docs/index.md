@@ -3,7 +3,7 @@
 `tensorcore-sim` 是一个矩阵乘法加速器模拟器，覆盖三族实现：SCALE-Sim 风格的
 **脉动阵列**（`ws`/`os`/`is` 等 dataflow 是它的子变体）、MXCore 风格的
 **微缩放（MX）tensor core**，以及无波前注水/排空的**广播式外积阵列**（见
-[实现分层与阵列模型](implementations.md)）。脉动阵列的时序按 SCALE-Sim 的方式由
+[三种架构总览](implementations.md)）。脉动阵列的时序按 SCALE-Sim 的方式由
 **demand 矩阵**驱动（每行一拍），片外内存由 **Ramulator 2.1** 做周期精确建模：
 算子未命中片上缓存时，模拟器按拍推进内存系统，并在数据返回后继续计算。
 **一次仿真调用即可得到完整性能。**
@@ -69,9 +69,9 @@ acc.array -> host: Stats
 
 ## 阅读路径
 
-- **模型**：三族各自算什么、一拍算什么、算多少拍，以及性能指标的定义，见
-  [实现分层与阵列模型](implementations.md)；每种数据流的阵列映射见
-  [数据流与架构模板](dataflows.md)；位宽与精度契约见
+- **模型**：三种架构并列介绍——[脉动阵列](systolic.md)、[MX tensor core](mxcore.md)、
+  [广播外积](outer.md)，对比与公共记号见[三种架构总览](implementations.md)；
+  每种数据流的阵列映射见[数据流与架构模板](dataflows.md)；位宽与精度契约见
   [数据通路与混合精度](datapath.md)。
 - **带宽**：片上 bank / 集群 / 布局见[片上并行与张量布局](onchip-parallelism.md)，
   片外通道 / 交错粒度见[多通道并行与张量布局](memory-parallelism.md)。

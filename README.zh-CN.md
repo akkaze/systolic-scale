@@ -19,7 +19,7 @@ tensor core 三族实现，后端使用 [Ramulator 2.1] 做周期精确的 DRAM 
   默认 32×32，`--pipe-regs` 指定固定结果延迟，0 表示理想同拍结果。
 - **MX tensor core**（`--impl mxcore`）：MXCore 风格的微缩放点积阵列，支持
   FP8/FP6/FP4、E8M0 块缩放和 `M/Reuse x N/NPE` 的 tile 循环（周期公式见
-  [实现分层与阵列模型](docs/implementations.md)）。
+  [MX tensor core](docs/mxcore.md)）。
 - **脉动数据流**：`ws`、`os`、`is`，以及四个混合数据流：**`as-os`**（激活与部分和
   都驻留，LLM **decode** 的自然映射）、`ws-os`（连续批处理 decode）、
   **`rs`**（Eyeriss 风格行驻留）和 `ws-is`（双驻留、计算受限参考点）。

@@ -1,7 +1,8 @@
 # 数据通路与混合精度
 
 > 本页讲位宽如何进入时序与流量；`Arithmetic` / `Pe` 的接口签名见 [Rust API](api.md)，
-> 数据流与驻留策略见[数据流与架构模板](dataflows.md)。
+> 数据流与驻留策略见[数据流与架构模板](dataflows.md)，MX 格式的用法见
+> [MX tensor core](mxcore.md)。
 
 PE 的三个操作数——**激活（A）**、**权重（B）**、**累加器（C）**——的元素类型
 相互独立，因此可以表达量化 LLM decode 中常见的 **fp16 激活 × int4 权重 → f32

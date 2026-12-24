@@ -1,7 +1,8 @@
 # 命令行
 
-> 本页是所有命令与旋钮。每个旋钮在模型里改变什么，见[实现分层与阵列模型](implementations.md)
-> 以及[片上](onchip-parallelism.md)/[片外](memory-parallelism.md)两页。
+> 本页是所有命令与旋钮。每个旋钮在模型里改变什么，见[三种架构总览](implementations.md)
+> 下的[脉动阵列](systolic.md)/[MX](mxcore.md)/[外积](outer.md)三页，以及
+> [片上](onchip-parallelism.md)/[片外](memory-parallelism.md)两页。
 
 ```
 tensorcore <COMMAND>
@@ -82,7 +83,7 @@ $P=8$ 的一棵两输入树是三级（4+2+1 次操作）；换成 4 输入树�
 ## 实现选择 `--impl` 与 family 参数
 
 `--impl` 选**大实现**，其余参数按 family 生效（用错 family 会直接报错，见
-[实现分层与阵列模型](implementations.md)）。
+[三种架构总览](implementations.md)）。
 
 | 参数 | 默认值 | 说明 |
 |------|--------|------|
@@ -108,8 +109,8 @@ tensorcore gemm --preset outer-32x32 --height 16 --width 64 --pipe-regs 7 \
     --m 128 --n 128 --k 128
 ```
 
-外积的发射公式、广播扇出，以及三族周期公式的差异见
-[实现分层与阵列模型](implementations.md)。
+外积的发射公式与广播扇出见[广播外积](outer.md)，三族周期公式的差异见
+[三种架构总览](implementations.md)。
 
 ## 数据通路 `--datapath`
 

@@ -1,6 +1,6 @@
 # 结果
 
-> 本页是实测数字，复现命令在页尾；模型公式见[实现分层与阵列模型](implementations.md)。
+> 本页是实测数字，复现命令在页尾；模型公式见[三种架构总览](implementations.md)。
 
 以下数据均由本仓库实测（`debug` 构建，单线程），DRAM 配置为
 `configs/ddr4_2400.yaml`：DDR4-2400、单通道、`tCK ≈ 0.833 ns`、事务大小 64 B。
