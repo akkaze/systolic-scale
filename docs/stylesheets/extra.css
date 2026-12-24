@@ -18,6 +18,9 @@
 .md-typeset figure.fig > img {
   display: block;
   margin: 0 auto;
+  /* Vector figures are drawn at their natural size (~9-13 cm), which leaves
+     most of the content column empty; let them fill it instead. */
+  width: 100%;
   max-width: 100%;
   height: auto;
 }
