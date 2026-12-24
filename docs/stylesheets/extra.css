@@ -25,16 +25,20 @@
   height: auto;
 }
 
-/* Light/dark pair of the same vector figure. */
-.md-typeset .fig-dark {
+/* Light/dark pair of the same vector figure.
+ *
+ * The selectors have to be at least as specific as the sizing rule above
+ * (`figure.fig > img`), otherwise `display: block` there wins and both copies
+ * are rendered at once. */
+.md-typeset figure.fig > img.fig-dark {
   display: none;
 }
 
-[data-md-color-scheme="slate"] .md-typeset .fig-light {
+[data-md-color-scheme="slate"] .md-typeset figure.fig > img.fig-light {
   display: none;
 }
 
-[data-md-color-scheme="slate"] .md-typeset .fig-dark {
+[data-md-color-scheme="slate"] .md-typeset figure.fig > img.fig-dark {
   display: block;
 }
 
