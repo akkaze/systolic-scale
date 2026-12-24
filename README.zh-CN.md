@@ -118,6 +118,12 @@ src/
 文档站位于 `docs/`（MkDocs Material + D2 图），发布在
 <https://akkaze.github.io/tensorcore-sim/>。
 
+## 复现结果
+
+结果页的曲线由一组扫描命令生成，命令清单与图的重新生成方式见英文
+[README.md](README.md#reproducing-the-results) 的「Reproducing the results」一节。
+`--release` 构建下周期数是确定性的。
+
 ## 模型说明
 
 - 脉动 family 的计算时间 = demand 矩阵行数（每行一拍）；MX 与 outer 分别使用

@@ -1,10 +1,10 @@
 # 结果
 
-> 本页是实测曲线，复现命令在页尾；模型公式见[三种架构总览](implementations.md)。
+> 本页是实测曲线；模型公式见[三种架构总览](implementations.md)，复现命令与图源在仓库 README。
 
 所有数据由本仓库实测（`--release` 构建，结果是确定性的），DRAM 配置为
 `configs/ddr4_2400.yaml`：DDR4-2400、单通道、`tCK ≈ 0.833 ns`、事务大小 64 B。
-图的源文件在 `docs/figures/`，每个都渲染浅色与深色两份，跟随主题切换。
+每张图都渲染浅色与深色两份，跟随主题切换。
 
 ## 小 GEMM：规模一过缓冲容量就掉崖
 
@@ -93,52 +93,3 @@ MTP 的形状是 `M` 小、`N = K` 大。取 `N = K = 128`、16×16、fp16、16 
 单个配置只是设计空间里的一个点。判断「该加 DRAM 通道还是加计算集群」，看的是把算术强度和
 可达性能画在同一张对数平面上的屋顶：通道数决定斜线、集群数决定水平上限，两线交点（脊点）
 就是分界。推导与实测点见 [片上并行与张量布局 §5](onchip-parallelism.md#5-roofline)。
-
-## 复现
-
-```bash
-cargo build --release
-
-# 小 GEMM 的规模扫描
-for s in 64 96 128 160 192 224 256 320 384; do
-  ./target/release/tensorcore gemm --m $s --n $s --k $s --json
-done
-
-# decode：批大小 x 数据流
-for m in 1 2 4 8 16 32 64 128; do
-  for df in ws os is as-os; do
-    ./target/release/tensorcore gemm \
-      --height 32 --width 16 --datapath fp16 --sram-kb 512 \
-      --bytes-per-cycle 128 --dataflow $df --m $m --n 2048 --k 2048 --json
-  done
-done
-
-# 七种数据流横评（128x128x128，4x4，16 KiB SRAM）
-for df in ws os is ws-os ws-is as-os rs; do
-  ./target/release/tensorcore gemm \
-    --height 4 --width 4 --sram-kb 16 \
-    --dataflow $df --m 128 --n 128 --k 128 --json
-done
-
-# MTP decode 扫描（N=K=128，16x16，fp16，16 KiB SRAM）
-for m in 1 2 4 8 16; do
-  for df in ws os is ws-os ws-is as-os rs; do
-    ./target/release/tensorcore gemm \
-      --height 16 --width 16 --datapath fp16 --sram-kb 16 \
-      --dataflow $df --m $m --n 128 --k 128 --json
-  done
-done
-
-# 混合精度数据通路对比（64x64x64，ws，16 KiB SRAM）
-for dp in fp32 fp16 fp16xint4; do
-  ./target/release/tensorcore gemm \
-    --height 16 --width 16 --sram-kb 16 --dataflow ws \
-    --datapath $dp --m 64 --n 64 --k 64 --json
-done
-
-# 重新生成曲线（每个图浅色 + 深色两份）
-for f in gemm-scale decode-batch dataflow-bars mtp-sweep precision-bars; do
-  typst compile docs/figures/$f.typ docs/assets/$f.svg -f svg
-  typst compile --input dark=1 docs/figures/$f.typ docs/assets/$f-dark.svg -f svg
-done
-```

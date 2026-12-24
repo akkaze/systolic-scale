@@ -184,6 +184,63 @@ src/
     gemm.rs / conv.rs  workload descriptions
 ```
 
+## Reproducing the results
+
+The charts on the [results page](https://akkaze.github.io/tensorcore-sim/results/)
+come from these sweeps. Build with `--release`: results are deterministic, a
+debug build only changes the wall-clock time, not the cycle counts.
+
+```bash
+cargo build --release
+
+# Small GEMM: problem size sweep (16x16, fp32, 256 KiB, 64 B/cycle)
+for s in 64 96 128 160 192 224 256 320 384; do
+  ./target/release/tensorcore gemm --m $s --n $s --k $s --json
+done
+
+# Decode: batch size x dataflow (32x16, fp16, 512 KiB, 128 B/cycle, N = K = 2048)
+for m in 1 2 4 8 16 32 64 128; do
+  for df in ws os is as-os; do
+    ./target/release/tensorcore gemm \
+      --height 32 --width 16 --datapath fp16 --sram-kb 512 \
+      --bytes-per-cycle 128 --dataflow $df --m $m --n 2048 --k 2048 --json
+  done
+done
+
+# Seven dataflows, working set far beyond SRAM (128x128x128, 4x4, 16 KiB)
+for df in ws os is ws-os ws-is as-os rs; do
+  ./target/release/tensorcore gemm \
+    --height 4 --width 4 --sram-kb 16 \
+    --dataflow $df --m 128 --n 128 --k 128 --json
+done
+
+# MTP decode scan (N = K = 128, 16x16, fp16, 16 KiB)
+for m in 1 2 4 8 16; do
+  for df in ws os is ws-os ws-is as-os rs; do
+    ./target/release/tensorcore gemm \
+      --height 16 --width 16 --datapath fp16 --sram-kb 16 \
+      --dataflow $df --m $m --n 128 --k 128 --json
+  done
+done
+
+# Mixed precision datapaths (64x64x64, ws, 16 KiB)
+for dp in fp32 fp16 fp16xint4; do
+  ./target/release/tensorcore gemm \
+    --height 16 --width 16 --sram-kb 16 --dataflow ws \
+    --datapath $dp --m 64 --n 64 --k 64 --json
+done
+```
+
+The figure sources are `docs/figures/*.typ` (Typst + CeTZ); each chart is
+rendered twice so the site can swap it with the color scheme:
+
+```bash
+for f in gemm-scale decode-batch dataflow-bars mtp-sweep precision-bars; do
+  typst compile docs/figures/$f.typ docs/assets/$f.svg -f svg
+  typst compile --input dark=1 docs/figures/$f.typ docs/assets/$f-dark.svg -f svg
+done
+```
+
 ## Docs
 
 The documentation site lives in `docs/` (MkDocs Material + D2 diagrams) and is
