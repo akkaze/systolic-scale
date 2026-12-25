@@ -236,7 +236,7 @@ rendered twice so the site can swap it with the color scheme:
 
 ```bash
 for f in gemm-scale decode-batch dataflow-bars mtp-sweep precision-bars \
-         arch-cycles arch-throughput arch-smallk; do
+         arch-diff arch-cycles arch-throughput arch-smallk; do
   typst compile docs/figures/$f.typ docs/assets/$f.svg -f svg
   typst compile --input dark=1 docs/figures/$f.typ docs/assets/$f-dark.svg -f svg
 done

@@ -1,30 +1,44 @@
 # 三种架构总览
 
-> 本页是三种架构的入口与对比：分层、共同数学对象、参数归属、差异表，以及同一 GEMM 上的实测横向对比。
-> 每族的细节各占一页：[脉动阵列](systolic.md) · [MX tensor core](mxcore.md) ·
-> [广播外积](outer.md)。
+> 本页是三种架构的入口与对比：分层、共同数学对象、参数归属、三族差异对照，以及
+> 同一 GEMM 上的实测横向对比。每族的细节各占一页：[脉动阵列](systolic.md) ·
+> [MX tensor core](mxcore.md) · [广播外积](outer.md)。
 
 模拟器描述的是**一族矩阵乘法实现**，不是某一块阵列。实现由两层决定：外层是
 **family（大实现）**，内层是这个 family 自己的**variant（小实现）**。把两层
 分开，`as` / `ws` / `os` 才不会被拉平成和另一个引擎并列的名字。
 
-| 层 | 取值 | 参数 |
-|----|------|------|
-| family | `systolic` | `--height` / `--width`，`--clusters`，`--split` |
-|  | `mxcore` | `--vector-size` / `--npe` / `--reuse` / `--pipe-regs` / `--mx-format` / `--block-size` / `--tcdm-bits` |
-|  | `outer` | `--height` / `--width` / `--pipe-regs`，以及通用的 `--datapath` |
-| systolic 的 variant | `--dataflow` | `ws`、`os`、`is`，以及 `ws-os`、`ws-is`、`as-os`、`rs` 等组合 |
-| mxcore 的 variant | 格式 + 形状 | `fp8`(E5M2) / `fp8alt`(E4M3) / `fp6`(E3M2) / `fp6alt`(E2M3) / `fp4`(E2M1) |
-| outer 的 variant | 形状 + 固定延迟 | 任意非零 `rows × cols`；`pipe=0` 表示同拍结果 |
+```d2
+direction: down
 
-```text
-Implementation
-├── Systolic(ArrayConfig)             # 脉动阵列：height x width，demand 矩阵驱动
-│   └── Dataflow                      # ws / os / is / as-os / ...
-├── MxCore(MxConfig)                  # 微缩放 tensor core：vector_size x npe
-│   └── MxFormat                      # MXFP8 / MXFP4 ...，32 元素共享 E8M0
-└── OuterProduct(OuterProductConfig)  # 广播外积：rows x cols，本地累加
-    └── pipe_regs                     # 固定 MAC 延迟，不是逐 tile 注水/排空
+impl: "一个实现 = family（外层）+ variant（内层）" {
+  style.fill: transparent
+  style.stroke: "#94a3b8"
+
+  systolic: "Systolic · 脉动阵列" {
+    style.fill: transparent
+    style.stroke: "#2dd4bf"
+    array: "--height × --width、--clusters、--split"
+    variant: "variant：--dataflow = ws / os / is / ws-os / ws-is / as-os / rs"
+    array -> variant
+  }
+
+  mxcore: "MxCore · 微缩放 tensor core" {
+    style.fill: transparent
+    style.stroke: "#f472b6"
+    array: "--vector-size × --npe、--reuse、--pipe-regs、--block-size、--tcdm-bits"
+    variant: "variant：--mx-format = fp8 / fp8alt / fp6 / fp6alt / fp4"
+    array -> variant
+  }
+
+  outer: "OuterProduct · 广播外积" {
+    style.fill: transparent
+    style.stroke: "#f59e0b"
+    array: "--height × --width、--pipe-regs、--datapath"
+    variant: "variant：任意非零 rows × cols，pipe = 0 即同拍结果"
+    array -> variant
+  }
+}
 ```
 
 `--dataflow` / `--clusters` 只对 `systolic` 生效，`--vector-size` 等只对
@@ -52,15 +66,11 @@ $$
 都用同一顺序展开：先写它真正计算的式子，再写每拍算什么、算多少拍，最后才是性能
 与代价分析。
 
-| 记号 | 含义 |
-|------|------|
-| $H \times W$ | 脉动阵列的行 × 列 |
-| $R \times C$ | 外积阵列的行 × 列（`--height` / `--width`） |
-| $V$, $N_{PE}$, $R_{\text{reuse}}$ | MX 的点积深度、并行点积单元数、A 行复用深度 |
-| $P_c$ | 脉动阵列的集群数 |
-| $b_A,b_W,b_C$ | 激活、权重、累加器位宽 |
-| $p$ | MX 的打包因子（同一通道装几个元素） |
-| $L$ | 一条 DRAM 事务的字节数（默认 64 B） |
+记号在三页里通用。脉动的 $H \times W$ 是阵列的行 × 列，外积的 $R \times C$ 是它的
+`--height` / `--width`，MX 则用 $V$（点积深度）、$N_{PE}$（并行点积单元数）和
+$R_{\text{reuse}}$（A 行复用深度）。$P_c$ 是脉动阵列的集群数，$b_A,b_W,b_C$ 是
+激活、权重、累加器的位宽，$p$ 是 MX 的打包因子（同一通道装几个元素），$L$ 是一条
+DRAM 事务的字节数（默认 64 B）。
 
 ## 三种架构
 
@@ -72,14 +82,13 @@ $$
 
 ## 三族差异
 
-| | 脉动 | MX core | 广播外积 |
-|---|---|---|---|
-| 计算对象 | tile 内 $H\times W$ 个 $C$ 元素 | tile 内 $R_{\text{reuse}}\times N_{PE}$ 个 $C$ 元素 | tile 内 $R\times C$ 个 $C$ 元素 |
-| 一拍退休 | 一行 demand（每端口 1 个元素） | 一个 beat：$V\cdot N_{PE}\cdot p$ MAC | 一次外积：$R\cdot C$ MAC |
-| 归约维去哪 | `ws`/`is` 进阵列，`os` 在 fold 内流过 | 折成 beat（$I$ 个） | 完全摊进发射槽（$K$ 拍） |
-| 每个 tile / fold 的填充 | $H+W-2$ 拍波前 | $R_{\text{pipe}}+O_{\text{tile}}$ 拍 | 无，只在结尾付一次 $R_{\text{pipe}}$ |
-| 片上访存粒度 | 逐元素 → $L$ 字节行，命中 / 未命中 | 整 tile 字节 ÷ TCDM 带宽 | 整 tile 字节 ÷ DRAM |
-| 额外代价 | bank 冲突、split-K 归约、布局转换 | tile 流超过计算周期时挨饿 | 无 |
+把三页摆在一起，差别只有六个维度：每个实现算的是哪个对象、一拍退休多少、归约维
+落在哪、换 tile 要付多少填充、访存按什么粒度记账、以及额外代价是什么。
+
+<figure class="fig">
+  <img class="fig-light" src="../assets/arch-diff.svg" alt="三族差异对照：计算对象、一拍退休、归约维归属、填充、访存粒度与额外代价">
+  <img class="fig-dark" src="../assets/arch-diff-dark.svg" alt="三族差异对照：计算对象、一拍退休、归约维归属、填充、访存粒度与额外代价">
+</figure>
 
 三种模型的周期不能互相套用：脉动的 $T_{\text{compute}}$ 随 fold 数线性增长，且
 每个 fold 重付一次波前；MX 的每 tile 代价是流水填充而不是波前；外积把整个 $K$
