@@ -236,7 +236,7 @@ rendered twice so the site can swap it with the color scheme:
 
 ```bash
 for f in gemm-scale decode-batch dataflow-bars mtp-sweep precision-bars \
-         arch-cycles arch-throughput; do
+         arch-cycles arch-throughput arch-smallk; do
   typst compile docs/figures/$f.typ docs/assets/$f.svg -f svg
   typst compile --input dark=1 docs/figures/$f.typ docs/assets/$f-dark.svg -f svg
 done
@@ -265,6 +265,16 @@ done
   --datapath fp16 --pipe-regs 0 $common --m 1 --n 2048 --k 2048
 ./target/release/tensorcore gemm --impl mxcore --vector-size 32 --npe 8 \
   --mx-format fp8 $common --m 1 --n 2048 --k 2048
+
+# Small-K startup cost: same array, only the reduction depth changes
+for k in 1 4 16 64 256; do
+  ./target/release/tensorcore gemm --height 16 --width 16 --datapath fp16 \
+    --dataflow ws $common --m 256 --n 256 --k $k
+  ./target/release/tensorcore gemm --impl outer --height 16 --width 16 \
+    --datapath fp16 --pipe-regs 0 $common --m 256 --n 256 --k $k
+  ./target/release/tensorcore gemm --impl mxcore --vector-size 32 --npe 8 \
+    --mx-format fp8 $common --m 256 --n 256 --k $k
+done
 
 # The wide MX variant quoted in the text (1024 MAC/cycle, fp4)
 ./target/release/tensorcore gemm --impl mxcore --vector-size 32 --npe 32 \
