@@ -28,7 +28,7 @@
 #let X = s => x0 + (s - 48) / (400 - 48) * (x1 - x0)
 #let Y = u => y0 + u / 60 * (y1 - y0)
 
-#canvas({
+#publish(canvas({
   import draw: *
 
   rect((0, 0), (W, H), fill: c-panel, stroke: 0.6pt + c-frame)
@@ -74,4 +74,4 @@
 超过 256 KiB 缓冲],
     anchor: "north-west",
   )
-})
+}))

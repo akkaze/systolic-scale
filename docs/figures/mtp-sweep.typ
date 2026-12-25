@@ -19,7 +19,7 @@
 #let X = m => x0 + calc.log(m, base: 2) / 4 * (x1 - x0)
 #let Y = g => y0 + g / 180 * (y1 - y0)
 
-#canvas({
+#publish(canvas({
   import draw: *
 
   rect((0, 0), (W, H), fill: c-panel, stroke: 0.6pt + c-frame)
@@ -73,4 +73,4 @@
     text(size: 8pt, fill: c-muted)[M 变大后 \ os 反超 is],
     anchor: "east",
   )
-})
+}))

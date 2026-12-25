@@ -26,7 +26,7 @@
 #let bar-h = row-h * 0.52
 #let X = c => x0 + c / 760000 * (x1 - x0)
 
-#canvas({
+#publish(canvas({
   import draw: *
 
   rect((0, 0), (W, H), fill: c-panel, stroke: 0.6pt + c-frame)
@@ -70,4 +70,4 @@
     rect((lx, y1 + 0.22), (lx + 0.28, y1 + 0.42), fill: color, stroke: none)
     content((lx + 0.38, y1 + 0.32), text(size: 8.5pt)[#name], anchor: "west")
   }
-})
+}))

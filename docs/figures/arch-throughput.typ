@@ -23,7 +23,7 @@
 #let bar-h = row-h * 0.62
 #let X = v => x0 + v * (x1 - x0)
 
-#canvas({
+#publish(canvas({
   import draw: *
 
   rect((0, 0), (W, H), fill: c-panel, stroke: 0.6pt + c-frame)
@@ -60,4 +60,4 @@
       line((0.06, y1 - row-h * i), (x1, y1 - row-h * i), stroke: 0.4pt + c-grid)
     }
   }
-})
+}))

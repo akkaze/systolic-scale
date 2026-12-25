@@ -28,7 +28,7 @@
 #let X = m => x0 + calc.log(m, base: 2) / 7 * (x1 - x0)
 #let Y = g => y0 + g / 600 * (y1 - y0)
 
-#canvas({
+#publish(canvas({
   import draw: *
 
   rect((0, 0), (W, H), fill: c-panel, stroke: 0.6pt + c-frame)
@@ -86,4 +86,4 @@
     text(size: 8pt, fill: series.at(4))[512 KiB 缓冲装不下 → 吞吐掉头],
     anchor: "south-east",
   )
-})
+}))

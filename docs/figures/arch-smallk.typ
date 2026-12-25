@@ -19,7 +19,7 @@
 #let X = k => x0 + calc.log(k, base: 2) / 8 * (x1 - x0)
 #let Y = r => y0 + r / 20 * (y1 - y0)
 
-#canvas({
+#publish(canvas({
   import draw: *
 
   rect((0, 0), (W, H), fill: c-panel, stroke: 0.6pt + c-frame)
@@ -71,4 +71,4 @@
     line((lx, ly), (lx + 0.42, ly), stroke: (paint: color, thickness: 1.6pt, dash: dash))
     content((lx + 0.52, ly), text(size: 8.5pt)[#name], anchor: "west")
   }
-})
+}))

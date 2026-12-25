@@ -57,3 +57,11 @@
 // Tick label style shared by all charts.
 #let tick(body) = text(size: 8pt, fill: c-muted, body)
 #let note(body) = text(size: 8pt, fill: c-muted, body)
+
+// The site draws every figure at its natural size (see docs/stylesheets), so a
+// chart has to be authored at the size it should appear on the page. The charts
+// here were laid out for ~9 cm; `publish` scales the finished drawing — strokes
+// and type included — to the size that reads well in a ~35 rem column, without
+// touching any coordinate inside it. Use it as `#publish(canvas({...}))`.
+#let grow = 1.18
+#let publish(body) = scale(grow * 100%, reflow: true, origin: top + left, body)
