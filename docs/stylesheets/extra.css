@@ -18,9 +18,11 @@
 .md-typeset figure.fig > img {
   display: block;
   margin: 0 auto;
-  /* Vector figures are drawn at their natural size (~9-13 cm), which leaves
-     most of the content column empty; let them fill it instead. */
-  width: 100%;
+  /* Vector figures are drawn at their intended size (~9-16 cm, type at 7-9 pt).
+     Stretching them to the content column scales that type past the body text,
+     which reads as a blown-up chart on a wide screen; keep the natural width
+     and only allow shrinking. */
+  width: auto;
   max-width: 100%;
   height: auto;
 }
