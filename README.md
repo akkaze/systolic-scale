@@ -240,6 +240,11 @@ for f in gemm-scale decode-batch dataflow-bars mtp-sweep precision-bars \
   typst compile docs/figures/$f.typ docs/assets/$f.svg -f svg
   typst compile --input dark=1 docs/figures/$f.typ docs/assets/$f-dark.svg -f svg
 done
+
+# The difference matrix on the overview page also ships a stacked layout that
+# replaces the three-column one on phones (see docs/stylesheets/extra.css).
+typst compile --input narrow=1 docs/figures/arch-diff.typ docs/assets/arch-diff-narrow.svg -f svg
+typst compile --input narrow=1 --input dark=1 docs/figures/arch-diff.typ docs/assets/arch-diff-narrow-dark.svg -f svg
 ```
 
 The cross-architecture comparison on the overview page uses the same conditions

@@ -85,9 +85,13 @@ DRAM 事务的字节数（默认 64 B）。
 把三页摆在一起，差别只有六个维度：每个实现算的是哪个对象、一拍退休多少、归约维
 落在哪、换 tile 要付多少填充、访存按什么粒度记账、以及额外代价是什么。
 
-<figure class="fig">
+<figure class="fig fig-wide">
   <img class="fig-light" src="../assets/arch-diff.svg" alt="三族差异对照：计算对象、一拍退休、归约维归属、填充、访存粒度与额外代价">
   <img class="fig-dark" src="../assets/arch-diff-dark.svg" alt="三族差异对照：计算对象、一拍退休、归约维归属、填充、访存粒度与额外代价">
+</figure>
+<figure class="fig fig-mobile">
+  <img class="fig-light" src="../assets/arch-diff-narrow.svg" alt="三族差异对照（窄屏版）：每个 family 一张卡，卡内列出六个维度">
+  <img class="fig-dark" src="../assets/arch-diff-narrow-dark.svg" alt="三族差异对照（窄屏版）：每个 family 一张卡，卡内列出六个维度">
 </figure>
 
 三种模型的周期不能互相套用：脉动的 $T_{\text{compute}}$ 随 fold 数线性增长，且
