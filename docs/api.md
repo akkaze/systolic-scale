@@ -5,8 +5,8 @@
 
 ```rust
 use tensorcore_sim::{
-    simulate, ArchPreset, Dataflow, Datapath, Gemm, Conv2d, Implementation,
-    OuterProductConfig, SimConfig, Simulator, Stats, PRESETS,
+    simulate, simulate_batch, ArchPreset, BatchedGemm, Dataflow, Datapath, Gemm, Conv2d,
+    Implementation, OuterProductConfig, SimConfig, Simulator, Stats, PRESETS,
 };
 ```
 
@@ -23,10 +23,23 @@ println!("{stats}");
 ## 分步控制
 
 ```rust
-let mut sim = Simulator::new(cfg, gemm)?;
+let mut sim = Simulator::new(cfg)?;      // 只建硬件：阵列、缓冲、DRAM
 // ... 可在此做其他准备工作
-let stats: Stats = sim.run()?;
+let stats: Stats = sim.run(gemm)?;       // 跑一次 GEMM
 ```
+
+`Simulator` 的硬件与单次 GEMM 是分开的：`new` 之后可以连续跑多次 `run_gemm`，
+片上缓冲、钉在阵列里的行与 DRAM 后端都留在原地。批量 GEMV 直接建在这上面：
+
+```rust
+// 4 个 token 共用一份权重；false 则是每批一份权重
+let batch = BatchedGemm::new(4, Gemm::new(1, 4096, 4096), true);
+let per_batch: Vec<Stats> = simulate_batch(&cfg, &batch)?;
+```
+
+脉动 family 在批间不重建引擎，权重装得下时后续批次直接命中片上；MX 与外积是解析
+tile 循环、没有跨批状态，因此每批都是冷启动。逐批与合计的数字见
+[命令行](cli.md)的批量 GEMV 一节。
 
 ## 配置
 
@@ -118,7 +131,8 @@ Simulator: {
   -dram: Dram
   -sram: Sram
   -layout: TensorLayout
-  +run(): Stats
+  +run(gemm): Stats
+  +run_batch(batch): Stats[]
 }
 
 Stats: {

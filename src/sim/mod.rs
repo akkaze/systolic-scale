@@ -45,8 +45,33 @@ pub fn run(
     gemm: crate::workload::Gemm,
 ) -> Result<crate::stats::Stats, Error> {
     match &cfg.implementation {
-        crate::config::Implementation::Systolic(_) => Simulator::new(cfg.clone(), gemm)?.run(),
+        crate::config::Implementation::Systolic(_) => Simulator::new(cfg.clone())?.run(gemm),
         crate::config::Implementation::MxCore(mx) => mx::simulate(cfg, mx, gemm),
         crate::config::Implementation::OuterProduct(outer) => outer::simulate(cfg, outer, gemm),
+    }
+}
+
+/// Run a batched GEMV and return one report per batch.
+///
+/// The systolic engine builds its hardware once and keeps it alive across the
+/// batches, so weights a batch brought on chip (or pinned in the array) are
+/// still there for the next one. The MX and outer-product families are analytic
+/// tile loops with no cross-batch state, so they run the batches back to back
+/// and each one starts cold; that difference is what the reports show.
+pub fn run_batch(
+    cfg: &crate::config::SimConfig,
+    batch: &crate::workload::BatchedGemm,
+) -> Result<Vec<crate::stats::Stats>, Error> {
+    if batch.batches == 0 {
+        return Err(Error::Config("a batch needs at least one GEMM".into()));
+    }
+    match &cfg.implementation {
+        crate::config::Implementation::Systolic(_) => Simulator::new(cfg.clone())?.run_batch(batch),
+        crate::config::Implementation::MxCore(mx) => (0..batch.batches)
+            .map(|_| mx::simulate(cfg, mx, batch.gemm))
+            .collect(),
+        crate::config::Implementation::OuterProduct(outer) => (0..batch.batches)
+            .map(|_| outer::simulate(cfg, outer, batch.gemm))
+            .collect(),
     }
 }

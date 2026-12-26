@@ -38,6 +38,16 @@ pub(crate) enum Cmd {
         /// Reduction depth (K).
         #[arg(long)]
         k: usize,
+        /// Batches of the same GEMM shape. Each batch pushes its own
+        /// activations through the array; `--weights` decides whether they
+        /// share one weight tile.
+        #[arg(long, default_value_t = 1)]
+        batch: usize,
+        /// Where the weights come from: `shared` keeps one tile for every batch
+        /// (a token batch), `per-batch` gives each batch its own (grouped GEMM,
+        /// e.g. MoE experts).
+        #[arg(long, default_value = "shared")]
+        weights: String,
     },
     /// Simulate a 2-D convolution, lowered to GEMM via im2col.
     Conv {

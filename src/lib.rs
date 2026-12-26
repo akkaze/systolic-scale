@@ -50,12 +50,19 @@ pub use config::{
 };
 pub use sim::{Error, Simulator};
 pub use stats::Stats;
-pub use workload::{Conv2d, Gemm};
+pub use workload::{BatchedGemm, Conv2d, Gemm};
 
 /// One-shot entry point: run a single simulation and
 /// return the performance numbers immediately.
 pub fn simulate(cfg: &SimConfig, gemm: Gemm) -> Result<Stats, Error> {
     sim::run(cfg, gemm)
+}
+
+/// Run a batched GEMV: the same GEMM shape `B` times, either through one shared
+/// weight tile (a token batch) or with a weight tile per batch (grouped GEMM).
+/// One report comes back per batch, in order.
+pub fn simulate_batch(cfg: &SimConfig, batch: &BatchedGemm) -> Result<Vec<Stats>, Error> {
+    sim::run_batch(cfg, batch)
 }
 
 /// Run a GEMM to completion with the given configuration.

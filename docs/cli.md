@@ -171,6 +171,39 @@ tensorcore gemm --scale-config configs/scale_example.cfg --m 1 --n 1024 --k 1024
 tensorcore gemm --preset llm-decode --m 1 --n 1024 --k 1024 --json
 ```
 
+## 批量 GEMV `--batch` / `--weights`
+
+`--batch B` 把同一个 GEMM 形状连跑 `B` 次，`--weights` 决定这 `B` 次之间权重怎么来：
+
+| 参数 | 默认值 | 说明 |
+|------|--------|------|
+| `--batch` | `1` | 批次数量 |
+| `--weights` | `shared` | `shared`：`B` 批共用一份权重（token 批 / MTP）；`per-batch`：每批一份（grouped GEMM，例如 MoE 的多个专家） |
+
+```bash
+# 4 个 token 过同一份权重
+tensorcore gemm --preset llm-decode --m 1 --n 4096 --k 4096 --batch 4
+
+# 4 组各自的权重
+tensorcore gemm --preset llm-decode --m 1 --n 4096 --k 4096 --batch 4 --weights per-batch
+```
+
+`--batch B` 与 `--m B` 不是一回事：`--m B` 是一次 GEMM 的 `B` 行输出，权重 tile 在
+同一次 GEMM 里天然被复用；`--batch B` 是 `B` 次独立 GEMM、周期逐次累加，权重能不能
+复用取决于它上一批结束后**是否还留在片上**。
+
+引擎在批次之间不重建：片上缓冲、钉在阵列里的行、DRAM 后端及其累计周期全部延续，
+只有单次 GEMM 的记账（输出集合、流量计数、bank 峰值）重置。于是：
+
+- `shared` 的收益取决于权重装不装得下：装得下时第 2 批起几乎不读 DRAM
+  （1024×1024 fp32 权重 + 足够大的缓冲下，每批周期会从 176 k 掉到 36 k）；装不下时
+  每批都要重新流一遍，结果与 `per-batch` 相同。
+- `per-batch` 每批都会清掉阵列里钉住的行，每批都是冷启动。
+- MX 与外积是解析 tile 循环、没有跨批缓存，`shared` 在它们身上不省流量，报告会注明。
+
+报告逐批给出 cycles / compute / stall / GOPS / DRAM 字节，再给合计与每批周期的最小、
+最大值；`--json` 另外输出 `batches`、`share_weights`、`per_batch[]` 与 `totals`。
+
 ## topology：多层工作负载
 
 `topology` 子命令读取一份 CSV，每行一层 GEMM，共享同一套架构参数：

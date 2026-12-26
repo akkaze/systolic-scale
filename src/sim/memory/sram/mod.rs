@@ -49,6 +49,14 @@ impl Sram {
         self.lru.misses
     }
 
+    /// Clear the peak-load high-water mark.
+    ///
+    /// A resumed engine reports the peak of the next GEMM instead of the peak of
+    /// the whole session, so the per-GEMM report keeps meaning what it says.
+    pub(crate) fn reset_peak(&mut self) {
+        self.peak_bank_load = 0;
+    }
+
     /// Bytes all banks deliver per cycle when conflict-free; `0` when the bank
     /// model is off.
     pub(crate) fn bandwidth(&self) -> u64 {

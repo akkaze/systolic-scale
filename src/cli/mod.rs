@@ -9,20 +9,29 @@ use std::process::ExitCode;
 use clap::Parser;
 
 use crate::simulate;
-use crate::workload::{Conv2d, Gemm, Topology};
+use crate::simulate_batch;
+use crate::workload::{BatchedGemm, Conv2d, Gemm, Topology};
 
 use args::{Cli, Cmd};
 
 /// Parse arguments, run one simulation and report the result.
 pub fn run() -> ExitCode {
     let cli = Cli::parse();
-    let (gemm, common) = match cli.cmd {
+    // `Some((batches, share_weights))` turns the run into a batched GEMV.
+    let (gemm, common, batched) = match cli.cmd {
         Cmd::Topology { common, file } => return run_topology(common, &file),
         Cmd::Presets => {
             report::print_presets();
             return ExitCode::SUCCESS;
         }
-        Cmd::Gemm { common, m, n, k } => {
+        Cmd::Gemm {
+            common,
+            m,
+            n,
+            k,
+            batch,
+            weights,
+        } => {
             // `M` is the token count for decode templates, so presets may
             // supply a default and leave `--m` optional.
             let m = match m.or_else(|| common.preset_tokens()) {
@@ -32,7 +41,18 @@ pub fn run() -> ExitCode {
                     return ExitCode::FAILURE;
                 }
             };
-            (Gemm::new(m, n, k), common)
+            let share_weights = match weights.as_str() {
+                "shared" => true,
+                "per-batch" | "per_batch" => false,
+                other => {
+                    eprintln!("error: unknown --weights `{other}` (shared | per-batch)");
+                    return ExitCode::FAILURE;
+                }
+            };
+            // A single GEMM with shared weights is the ordinary path, so the
+            // batch report only shows up when a batch was actually asked for.
+            let batched = (batch > 1 || !share_weights).then_some((batch, share_weights));
+            (Gemm::new(m, n, k), common, batched)
         }
         Cmd::Conv {
             common,
@@ -61,7 +81,7 @@ pub fn run() -> ExitCode {
                 "conv {}x{}x{} kernel {}x{} -> out {}x{}x{} == GEMM {}x{}x{}",
                 h, w, c, r, s, oh, ow, k, g.m, g.n, g.k
             );
-            (g, common)
+            (g, common, None)
         }
     };
 
@@ -73,7 +93,13 @@ pub fn run() -> ExitCode {
         }
     };
 
-    report::report(simulate(&cfg, gemm), json)
+    match batched {
+        Some((batches, share_weights)) => {
+            let batch = BatchedGemm::new(batches, gemm, share_weights);
+            report::report_batch(&cfg, &batch, simulate_batch(&cfg, &batch), json)
+        }
+        None => report::report(simulate(&cfg, gemm), json),
+    }
 }
 
 /// Run every layer of a topology file and report per-layer plus aggregate

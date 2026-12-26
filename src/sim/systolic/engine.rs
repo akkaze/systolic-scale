@@ -13,6 +13,11 @@
 //!   one array cycle's access set into a cycle count when they collide;
 //! * the GEMM can be split over several clusters, which replicates whichever
 //!   operand the split axis forces every cluster to re-read.
+//!
+//! The hardware is built once ([`Simulator::new`]) and then runs any number of
+//! GEMMs ([`Simulator::run_gemm`]). That is what makes a batched GEMV cheap:
+//! the buffer, the pinned lines and the DRAM backend survive between batches,
+//! so a weight tile a batch loaded is still there for the next one.
 
 use std::collections::{HashMap, HashSet};
 
@@ -21,11 +26,11 @@ use crate::config::{
 };
 use crate::sim::Error;
 use crate::stats::Stats;
-use crate::workload::Gemm;
+use crate::workload::{BatchedGemm, Gemm};
 
 use super::cluster::Clustering;
 use super::compute::schedule_for;
-use super::operands::Operands;
+use super::operands::{Bases, Operands};
 use super::schedule::BUBBLE;
 use crate::sim::memory::{
     conversion_bytes, group_count, group_of, permuted_id, Dram, ReadBuffer, Sram, WriteBuffer,
@@ -45,14 +50,34 @@ fn div_ceil(a: u64, b: u64) -> u64 {
     }
 }
 
+/// Counters the engine keeps across GEMMs, sampled before a batch so that the
+/// per-batch report shows only that batch's share.
+struct Snapshot {
+    hits: u64,
+    misses: u64,
+    conflicted_rows: u64,
+    channel_read_bytes: Vec<u64>,
+    channel_write_bytes: Vec<u64>,
+}
+
+impl Snapshot {
+    fn of(sim: &Simulator) -> Self {
+        Self {
+            hits: sim.sram.hits(),
+            misses: sim.sram.misses(),
+            conflicted_rows: sim.sram.conflicted_rows,
+            channel_read_bytes: sim.dram.channel_read_bytes().to_vec(),
+            channel_write_bytes: sim.dram.channel_write_bytes().to_vec(),
+        }
+    }
+}
+
 /// A DRAM-backed systolic-array simulator.
 pub struct Simulator {
     cfg: SimConfig,
     /// The systolic sub-variant this run describes (geometry + dataflow).
     array: ArrayConfig,
-    /// The full problem, kept for the reported MAC count.
-    gemm: Gemm,
-    /// One cluster's slice of it.
+    /// One cluster's slice of the problem.
     clustering: Clustering,
     dram: Dram,
     sram: Sram,
@@ -63,13 +88,15 @@ pub struct Simulator {
     written: HashSet<i64>,
     read_buffer: ReadBuffer,
     write_buffer: WriteBuffer,
-    stats: Stats,
 }
 
 impl Simulator {
     /// Build a simulator. The DRAM configuration is loaded from
     /// `cfg.memory.dram_config`.
-    pub fn new(cfg: SimConfig, gemm: Gemm) -> Result<Self, Error> {
+    ///
+    /// The result holds hardware only: it can run one GEMM or a whole batch of
+    /// them without being rebuilt.
+    pub fn new(cfg: SimConfig) -> Result<Self, Error> {
         let path = cfg
             .memory
             .dram_config
@@ -93,61 +120,94 @@ impl Simulator {
             .or(cfg.memory.dram_interleave_bits);
         let dram = Dram::open(path, channels, bits, cfg.memory.dram_bind)?;
 
-        let mut stats = Stats::new(
-            gemm.m,
-            gemm.n,
-            gemm.k,
-            array.height,
-            array.width,
-            array.dataflow.to_string(),
-        );
-        stats.implementation = cfg.implementation.label();
-        stats.peak_macs_per_cycle = array.peak_macs_per_cycle();
-        stats.clusters = array.clusters.max(1);
-        stats.split = array.split.as_str().to_string();
-        stats.sram_banks = cfg.memory.sram.banks;
-        stats.sram_bank_width_b = cfg.memory.sram.bank_width_b;
-        stats.layout = cfg.memory.layout;
-        stats.ports = cfg.memory.ports();
-
         Ok(Self {
             sram: Sram::new((cfg.memory.sram_kb * 1024) as u64, cfg.memory.sram),
             clustering: Clustering::new(array.clusters, array.split),
             layouts: cfg.memory.layout,
             cfg,
             array,
-            gemm,
             dram,
             pinned: HashSet::new(),
             written: HashSet::new(),
             read_buffer: ReadBuffer::default(),
             write_buffer: WriteBuffer::default(),
-            stats,
         })
     }
 
-    /// Run to completion and return the collected statistics.
-    pub fn run(mut self) -> Result<Stats, Error> {
+    /// Run one GEMM to completion and return its statistics.
+    pub fn run(mut self, gemm: Gemm) -> Result<Stats, Error> {
+        self.run_gemm(gemm, Bases::dense(gemm), true)
+    }
+
+    /// Run every batch of a batched GEMV, one [`Stats`] per batch.
+    ///
+    /// The engine is not rebuilt in between: the on-chip buffer, the pinned
+    /// lines and the DRAM backend carry over, so whatever a batch left resident
+    /// is still resident for the next one. Only the per-GEMM bookkeeping (the
+    /// output set, the traffic counters, the bank peak) restarts.
+    pub fn run_batch(&mut self, batch: &BatchedGemm) -> Result<Vec<Stats>, Error> {
+        let mut results = Vec::with_capacity(batch.batches);
+        for index in 0..batch.batches {
+            let bases = Bases::batch(index, batch);
+            results.push(self.run_gemm(batch.gemm, bases, batch.share_weights)?);
+        }
+        Ok(results)
+    }
+
+    /// Run one GEMM whose operands live in the given element-id windows.
+    ///
+    /// `share_weights` says whether the filter window is the same as in the
+    /// previous GEMM. When it is not, the lines pinned in the array are dropped:
+    /// they belong to the old weights and cannot be reused.
+    fn run_gemm(&mut self, gemm: Gemm, bases: Bases, share_weights: bool) -> Result<Stats, Error> {
+        if !share_weights {
+            self.pinned.clear();
+        }
+        self.written.clear();
+        self.read_buffer = ReadBuffer::default();
+        self.write_buffer = WriteBuffer::default();
+        self.sram.reset_peak();
+        let snapshot = Snapshot::of(self);
+
+        let mut stats = Stats::new(
+            gemm.m,
+            gemm.n,
+            gemm.k,
+            self.array.height,
+            self.array.width,
+            self.array.dataflow.to_string(),
+        );
+        stats.implementation = self.cfg.implementation.label();
+        stats.peak_macs_per_cycle = self.array.peak_macs_per_cycle();
+        stats.clusters = self.array.clusters.max(1);
+        stats.split = self.array.split.as_str().to_string();
+        stats.sram_banks = self.cfg.memory.sram.banks;
+        stats.sram_bank_width_b = self.cfg.memory.sram.bank_width_b;
+        stats.layout = self.cfg.memory.layout;
+        stats.ports = self.cfg.memory.ports();
+
         // One cluster's slice of the problem drives the schedule; the DRAM side
         // is charged with the aggregate traffic of all clusters.
-        let sub = self.clustering.sub_gemm(self.gemm);
+        let sub = self.clustering.sub_gemm(gemm);
         let (a_mult, b_mult) = self.clustering.replication();
 
-        let operands = Operands::gemm(sub.m, sub.n, sub.k);
-        let [base_ifmap, base_filter, base_ofmap] = operands.bases();
+        let operands = Operands::with_bases(sub.m, sub.n, sub.k, bases);
+        let base_ifmap = bases.ifmap;
+        let base_filter = bases.filter;
+        let base_ofmap = bases.ofmap;
         let dataflow = self.array.dataflow;
         let schedule = schedule_for(dataflow.skeleton, &operands, &self.array);
         let residency = dataflow.resident;
         let rows = schedule.rows();
 
-        self.stats.folds = schedule.folds as u64;
-        self.stats.macs = self.gemm.macs();
-        self.stats.ops = self.gemm.ops();
-        self.stats.sram_ifmap_reads = schedule.ifmap_reads;
-        self.stats.sram_filter_reads = schedule.filter_reads;
-        self.stats.sram_ofmap_writes = schedule.ofmap_writes;
-        self.stats.mapping_efficiency = schedule.mapping_eff;
-        self.stats.compute_utilization = schedule.compute_util;
+        stats.folds = schedule.folds as u64;
+        stats.macs = gemm.macs();
+        stats.ops = gemm.ops();
+        stats.sram_ifmap_reads = schedule.ifmap_reads;
+        stats.sram_filter_reads = schedule.filter_reads;
+        stats.sram_ofmap_writes = schedule.ofmap_writes;
+        stats.mapping_efficiency = schedule.mapping_eff;
+        stats.compute_utilization = schedule.compute_util;
 
         let act_bits = self.cfg.memory.act_bits() as u64;
         let weight_bits = self.cfg.memory.weight_bits() as u64;
@@ -186,12 +246,12 @@ impl Simulator {
 
         // Any non-contiguous layout needs one conversion pass over the tensor
         // set before the first operator runs; the contiguous layout needs none.
-        self.account_layout_conversion(act_bits, weight_bits, acc_bits);
+        self.account_layout_conversion(gemm, &mut stats, act_bits, weight_bits, acc_bits);
 
         // SCALE-Sim reports the 0-based index of the last cycle.
-        self.stats.compute_cycles = rows.saturating_sub(1) as u64;
+        stats.compute_cycles = rows.saturating_sub(1) as u64;
         if rows == 0 {
-            return Ok(self.finish());
+            return Ok(self.finish(stats, snapshot));
         }
 
         // Streamed write-back: scan which row updates each output cache line
@@ -227,7 +287,7 @@ impl Simulator {
         // Slices spread over the transfer streams; a DRAM channel and an SRAM
         // bank x port pair count the same here.
         let ports = self.cfg.memory.ports().max(1);
-        self.stats.layout_groups = vec![
+        stats.layout_groups = vec![
             GroupBalance::new(groups_ifmap, cycle_act.div_ceil(tau_act), ports),
             GroupBalance::new(groups_filter, cycle_w.div_ceil(tau_w), ports),
             GroupBalance::new(groups_ofmap, cycle_acc.div_ceil(tau_acc), ports),
@@ -313,7 +373,7 @@ impl Simulator {
 
             // On-chip side: banks may stretch this array cycle.
             let bank_cycles = self.sram.row_cycle(&row_addrs);
-            self.stats.sram_cycles += bank_cycles.saturating_sub(1);
+            stats.sram_cycles += bank_cycles.saturating_sub(1);
 
             // Off-chip side: every cluster re-reads whatever its axis replicated.
             let mut stall = 0u64;
@@ -344,7 +404,7 @@ impl Simulator {
                     stall += self.dram.wait(TAG_OUTPUT)?;
                 }
             }
-            self.stats.stall_cycles += div_ceil(stall, ratio);
+            stats.stall_cycles += div_ceil(stall, ratio);
 
             for _ in 0..ratio {
                 self.dram.tick();
@@ -353,13 +413,13 @@ impl Simulator {
 
         // Let the last requests retire, then write the output back once.
         let drained = self.dram.flush()?;
-        self.stats.stall_cycles += div_ceil(drained, ratio);
-        self.reduce_partials()?;
+        stats.stall_cycles += div_ceil(drained, ratio);
+        self.reduce_partials(gemm, &mut stats)?;
         if !self.cfg.stream_writeback {
-            self.write_output(base_ofmap, ofmap_shape, tau_acc)?;
+            self.write_output(base_ofmap, ofmap_shape, tau_acc, &mut stats)?;
         }
 
-        Ok(self.finish())
+        Ok(self.finish(stats, snapshot))
     }
 
     /// Split-K leaves one partial `C` per cluster: charge the meeting point.
@@ -367,13 +427,13 @@ impl Simulator {
     /// An on-chip tree is only free of DRAM traffic when the partials actually
     /// fit next to the result; otherwise the pieces have to go through memory,
     /// which is what the model charges by default.
-    fn reduce_partials(&mut self) -> Result<(), Error> {
+    fn reduce_partials(&mut self, gemm: Gemm, stats: &mut Stats) -> Result<(), Error> {
         if self.clustering.split != SplitAxis::K || self.clustering.clusters < 2 {
             return Ok(());
         }
         let clusters = self.clustering.clusters;
         let acc_bits = self.cfg.memory.acc_bits() as u64;
-        let elems = self.gemm.m as u64 * self.gemm.n as u64;
+        let elems = gemm.m as u64 * gemm.n as u64;
         // Whole bytes, rounded up: a sub-byte accumulator still needs its last
         // byte, and truncating would understate what has to be resident.
         let partial_bytes = div_ceil(elems * acc_bits, 8);
@@ -381,7 +441,7 @@ impl Simulator {
             return Ok(());
         }
 
-        self.stats.reduction = self.cfg.memory.reduction;
+        stats.reduction = self.cfg.memory.reduction;
         if let Reduction::Tree { .. } = self.cfg.memory.reduction {
             // Every partial plus the result has to be resident at once.
             let need = partial_bytes * (clusters as u64 + 1);
@@ -395,8 +455,8 @@ impl Simulator {
                 let reduction = self.cfg.memory.reduction;
                 let trees = reduction.trees().unwrap_or(1);
                 let ladder = reduction.ladder(clusters);
-                self.stats.reduction_cycles = reduction.merge_cycles(clusters, elems);
-                self.stats.reduction_note = format!(
+                stats.reduction_cycles = reduction.merge_cycles(clusters, elems);
+                stats.reduction_note = format!(
                     "{clusters} partials meet at {trees} x {}-input tree(s): {} level(s), {} tree ops per element",
                     reduction.fanin().unwrap_or(2),
                     ladder.len(),
@@ -404,8 +464,8 @@ impl Simulator {
                 );
                 return Ok(());
             }
-            self.stats.reduction = Reduction::Dram;
-            self.stats.reduction_note = format!(
+            stats.reduction = Reduction::Dram;
+            stats.reduction_note = format!(
                 "on-chip tree needs {} KiB for {clusters} partials, buffer holds {} KiB",
                 need.div_ceil(1024),
                 capacity / 1024
@@ -429,7 +489,7 @@ impl Simulator {
             + self.dram.wait(TAG_OUTPUT)?
             + self.dram.wait(TAG_REDUCE)?
             + self.dram.flush()?;
-        self.stats.stall_cycles += div_ceil(stall, ratio);
+        stats.stall_cycles += div_ceil(stall, ratio);
         Ok(())
     }
 
@@ -437,8 +497,15 @@ impl Simulator {
     ///
     /// The pass happens once, before the first operator and after the last, so
     /// it is a start-up cost of the layout and not part of the steady state.
-    fn account_layout_conversion(&mut self, act_bits: u64, weight_bits: u64, acc_bits: u64) {
-        let (m, n, k) = (self.gemm.m as u64, self.gemm.n as u64, self.gemm.k as u64);
+    fn account_layout_conversion(
+        &mut self,
+        gemm: Gemm,
+        stats: &mut Stats,
+        act_bits: u64,
+        weight_bits: u64,
+        acc_bits: u64,
+    ) {
+        let (m, n, k) = (gemm.m as u64, gemm.n as u64, gemm.k as u64);
         let operand_bytes = [m * k * act_bits, k * n * weight_bits, m * n * acc_bits];
         let moved: u64 = self
             .layouts
@@ -459,34 +526,49 @@ impl Simulator {
                 self.cfg.memory.bytes_per_cycle.max(1.0)
             }
         };
-        self.stats.layout_conversion_bytes = moved;
-        self.stats.layout_conversion_cycles = (moved as f64 / bandwidth).ceil() as u64;
+        stats.layout_conversion_bytes = moved;
+        stats.layout_conversion_cycles = (moved as f64 / bandwidth).ceil() as u64;
     }
 
     /// Account for the DRAM side and fill in the derived metrics.
-    fn finish(mut self) -> Stats {
+    ///
+    /// The engine's counters keep running across GEMMs, so the report takes the
+    /// difference against the snapshot this GEMM started from.
+    fn finish(&mut self, mut stats: Stats, snapshot: Snapshot) -> Stats {
         self.dram.finalize();
 
-        self.stats.dram_read_requests = self.read_buffer.requests;
-        self.stats.dram_read_bytes = self.read_buffer.bytes;
-        self.stats.dram_write_requests = self.write_buffer.requests;
-        self.stats.dram_write_bytes = self.write_buffer.bytes;
-        self.stats.sram_hits = self.sram.hits();
-        self.stats.sram_misses = self.sram.misses();
-        self.stats.sram_conflicted_rows = self.sram.conflicted_rows;
-        self.stats.sram_peak_bank_load = self.sram.peak_bank_load;
-        self.stats.dram_channels = self.dram.channels();
-        self.stats.dram_interleave_bits = self.dram.interleave_bits();
-        self.stats.dram_bind = self.dram.bind();
-        self.stats.dram_channel_read_bytes = self.dram.channel_read_bytes().to_vec();
-        self.stats.dram_channel_write_bytes = self.dram.channel_write_bytes().to_vec();
+        stats.dram_read_requests = self.read_buffer.requests;
+        stats.dram_read_bytes = self.read_buffer.bytes;
+        stats.dram_write_requests = self.write_buffer.requests;
+        stats.dram_write_bytes = self.write_buffer.bytes;
+        stats.sram_hits = self.sram.hits() - snapshot.hits;
+        stats.sram_misses = self.sram.misses() - snapshot.misses;
+        stats.sram_conflicted_rows = self.sram.conflicted_rows - snapshot.conflicted_rows;
+        stats.sram_peak_bank_load = self.sram.peak_bank_load;
+        stats.dram_channels = self.dram.channels();
+        stats.dram_interleave_bits = self.dram.interleave_bits();
+        stats.dram_bind = self.dram.bind();
+        stats.dram_channel_read_bytes = self
+            .dram
+            .channel_read_bytes()
+            .iter()
+            .zip(&snapshot.channel_read_bytes)
+            .map(|(now, before)| now.saturating_sub(*before))
+            .collect();
+        stats.dram_channel_write_bytes = self
+            .dram
+            .channel_write_bytes()
+            .iter()
+            .zip(&snapshot.channel_write_bytes)
+            .map(|(now, before)| now.saturating_sub(*before))
+            .collect();
 
-        self.stats.finalize(
+        stats.finalize(
             self.cfg.memory.bytes_per_cycle,
             self.dram.tck_ns(),
             self.cfg.memory.mem_clock_ratio,
         );
-        self.stats
+        stats
     }
 
     /// Access one operand element; returns the layout group of its cache line
@@ -564,7 +646,13 @@ impl Simulator {
     }
 
     /// Write the accumulated output once, at the end of the layer.
-    fn write_output(&mut self, base: i64, shape: (usize, usize), tau: usize) -> Result<(), Error> {
+    fn write_output(
+        &mut self,
+        base: i64,
+        shape: (usize, usize),
+        tau: usize,
+        stats: &mut Stats,
+    ) -> Result<(), Error> {
         let acc_bits = self.cfg.memory.acc_bits() as u64;
         let elem = acc_bits / 8;
         let mut per_group = vec![0u64; group_count(self.layouts.ofmap, shape.0, shape.1, tau)];
@@ -586,7 +674,7 @@ impl Simulator {
             .record(issued.requests, self.dram.tx_bytes());
         let mut stall = issued.stall_cycles + self.dram.wait(TAG_OUTPUT)?;
         stall += self.dram.flush()?;
-        self.stats.stall_cycles += div_ceil(stall, self.cfg.memory.mem_clock_ratio.max(1));
+        stats.stall_cycles += div_ceil(stall, self.cfg.memory.mem_clock_ratio.max(1));
         Ok(())
     }
 }
