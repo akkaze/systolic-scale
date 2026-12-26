@@ -44,12 +44,18 @@
   display: block;
 }
 
-/* Diagrams are inlined SVG: keep them inside the column at any width. */
+/* Diagrams are inlined SVG. The plugin's outer <svg> carries only a viewBox,
+ * and a replaced element with an aspect ratio but no intrinsic width takes the
+ * width of its containing block — which is why a diagram drawn at 371 px used
+ * to fill (and overfill) a desktop column. hooks/d2_size.py caps each one at
+ * the width it was drawn at, so `width: 100%` here only ever shrinks it. */
 .md-typeset div.d2 {
   overflow-x: auto;
 }
 
-.md-typeset div.d2 > svg {
+.md-typeset div.d2 > div > svg[role="img"] {
+  display: block;
+  margin: 0 auto;
   width: 100%;
   height: auto;
 }
