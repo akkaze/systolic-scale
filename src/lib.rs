@@ -44,9 +44,9 @@ pub mod stats;
 pub mod workload;
 
 pub use config::{
-    ArchPreset, ArrayConfig, Dataflow, Datapath, ElemType, Implementation, MemoryConfig, MxConfig,
-    MxFormat, OuterPreset, OuterProductConfig, ScaleIni, SimConfig, SplitAxis, SramConfig,
-    TensorLayout, MX_PRESETS, OUTER_PRESETS, PRESETS,
+    ArchPreset, ArrayConfig, Dataflow, Datapath, ElemType, ElemWidth, Implementation, MemoryConfig,
+    MxConfig, MxFormat, OperandWidths, OuterPreset, OuterProductConfig, ScaleIni, SimConfig,
+    SplitAxis, SramConfig, TensorLayout, MX_PRESETS, OUTER_PRESETS, PRESETS,
 };
 pub use sim::{Error, Simulator};
 pub use stats::Stats;

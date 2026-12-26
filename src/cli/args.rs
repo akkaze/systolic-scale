@@ -5,8 +5,8 @@ use std::path::PathBuf;
 use clap::{Args, Parser, Subcommand};
 
 use crate::config::{
-    ArchPreset, ArrayConfig, Implementation, MxConfig, OuterProductConfig, Reduction, ScaleIni,
-    SimConfig, MX_PRESETS, OUTER_PRESETS,
+    ArchPreset, ArrayConfig, Datapath, Implementation, MxConfig, MxFormat, OuterProductConfig,
+    Reduction, ScaleIni, SimConfig, MX_PRESETS, OUTER_PRESETS,
 };
 
 pub(crate) const DEFAULT_DRAM: &str = "configs/ddr4_2400.yaml";
@@ -160,8 +160,9 @@ pub(crate) struct Common {
     /// Inputs per adder tree (fan-in). Default 2.
     #[arg(long)]
     adder_fanin: Option<usize>,
-    /// PE datapath / precision, e.g. fp32, fp16, fp16xint4, int8xint4, or
-    /// `act:weight:acc` for a custom mix (e.g. `bf16:int4:fp32`).
+    /// PE datapath / precision, e.g. fp32, fp16, fp16xint4, int8xint4, a
+    /// microscaling format (fp8, fp8alt, fp6, fp6alt, fp4) or
+    /// `act:weight:acc` for a custom mix (e.g. `fp4-e2m1:fp8-e5m2:fp32`).
     #[arg(long)]
     datapath: Option<String>,
     /// Sustained bus bandwidth in bytes per DRAM cycle.
@@ -192,7 +193,8 @@ pub(crate) struct Common {
     /// latency. Outer-product accepts zero for a same-cycle result.
     #[arg(long)]
     pipe_regs: Option<usize>,
-    /// MX operand format: fp8 | fp8alt | fp6 | fp6alt | fp4.
+    /// MX operand format: fp8 | fp8alt | fp6 | fp6alt | fp4. It is a datapath
+    /// format, so any family can run it; the accumulator stays as configured.
     #[arg(long)]
     mx_format: Option<String>,
     /// Elements sharing one MX `E8M0` scale.
@@ -201,7 +203,8 @@ pub(crate) struct Common {
     /// MX TCDM bus width in bits.
     #[arg(long)]
     tcdm_bits: Option<usize>,
-    /// Keep the FP32 result instead of re-quantizing it to MX.
+    /// Keep the accumulator's format for `C` instead of re-quantizing it to the
+    /// operand format.
     #[arg(long)]
     no_quantize: bool,
     /// Emit JSON instead of a human-readable report.
@@ -298,10 +301,7 @@ impl Common {
         let mx_flags = self.vector_size.is_some()
             || self.npe.is_some()
             || self.reuse.is_some()
-            || self.mx_format.is_some()
-            || self.block_size.is_some()
-            || self.tcdm_bits.is_some()
-            || self.no_quantize;
+            || self.tcdm_bits.is_some();
 
         match &mut cfg.implementation {
             Implementation::Systolic(array) => {
@@ -349,17 +349,8 @@ impl Common {
                 if let Some(p) = self.pipe_regs {
                     mx.pipe_regs = p;
                 }
-                if let Some(f) = &self.mx_format {
-                    mx.src = f.parse()?;
-                }
-                if let Some(b) = self.block_size {
-                    mx.block_size = b;
-                }
                 if let Some(b) = self.tcdm_bits {
                     mx.tcdm_bits = b;
-                }
-                if self.no_quantize {
-                    mx.quantize = false;
                 }
             }
             Implementation::OuterProduct(outer) => {
@@ -430,6 +421,19 @@ impl Common {
         }
         if let Some(d) = &self.datapath {
             cfg.memory.datapath = d.parse()?;
+        }
+        // `--mx-format` names the same thing as a datapath spelled with one MX
+        // element format twice, so it only sets the two operands and leaves the
+        // accumulator alone. It is not family-specific.
+        if let Some(f) = &self.mx_format {
+            let elem = f.parse::<MxFormat>()?.elem_type();
+            cfg.memory.datapath = Datapath::Custom(elem, elem, cfg.memory.datapath.acc());
+        }
+        if let Some(b) = self.block_size {
+            cfg.memory.block_size = b;
+        }
+        if self.no_quantize {
+            cfg.memory.quantize_result = false;
         }
         if let Some(b) = self.bytes_per_cycle {
             cfg.memory.bytes_per_cycle = b;
@@ -516,5 +520,53 @@ mod tests {
         ])
         .unwrap_err();
         assert!(err.contains("--impl outer"));
+    }
+
+    #[test]
+    fn mx_formats_are_not_family_specific() {
+        // The format is a datapath knob, so an outer-product array runs FP4.
+        let cfg = parse_config(&[
+            "tensorcore",
+            "gemm",
+            "--impl",
+            "outer",
+            "--mx-format",
+            "fp4",
+            "--m",
+            "32",
+            "--n",
+            "32",
+            "--k",
+            "32",
+        ])
+        .unwrap();
+        let widths = cfg.memory.widths();
+        assert_eq!(widths.act.bits, 4);
+        assert_eq!(widths.act.block, 32);
+        assert_eq!(widths.weight, widths.act);
+        // The result is quantized to the operand format unless told otherwise.
+        assert_eq!(widths.result, widths.act);
+    }
+
+    #[test]
+    fn no_quantize_keeps_the_accumulator_format() {
+        let cfg = parse_config(&[
+            "tensorcore",
+            "gemm",
+            "--datapath",
+            "fp4-e2m1",
+            "--no-quantize",
+            "--m",
+            "32",
+            "--n",
+            "32",
+            "--k",
+            "32",
+        ])
+        .unwrap();
+        let widths = cfg.memory.widths();
+        assert_eq!(widths.act.bits, 4);
+        assert_eq!(widths.result.bits, 32, "fp32 accumulator kept");
+        assert_eq!(widths.result.block, 0);
     }
 }

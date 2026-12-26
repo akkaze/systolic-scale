@@ -14,6 +14,8 @@ pub mod presets;
 
 use serde::{Deserialize, Serialize};
 
+use crate::config::ElemWidth;
+
 pub use presets::{OuterPreset, OUTER_PRESETS};
 
 /// A broadcast outer-product engine with one output-stationary PE per tile
@@ -95,14 +97,13 @@ impl OuterProductConfig {
     }
 
     /// Padded A and B bytes fetched for one output tile.
-    pub fn tile_operand_bytes(&self, k: usize, act_bits: u32, weight_bits: u32) -> u64 {
-        bits_to_bytes(self.rows as u64 * k as u64 * act_bits as u64)
-            + bits_to_bytes(k as u64 * self.cols as u64 * weight_bits as u64)
+    pub fn tile_operand_bytes(&self, k: usize, act: ElemWidth, weight: ElemWidth) -> u64 {
+        act.bytes(self.rows as u64 * k as u64) + weight.bytes(k as u64 * self.cols as u64)
     }
 
     /// Padded accumulator bytes written for one output tile.
-    pub fn tile_result_bytes(&self, acc_bits: u32) -> u64 {
-        bits_to_bytes(self.rows as u64 * self.cols as u64 * acc_bits as u64)
+    pub fn tile_result_bytes(&self, result: ElemWidth) -> u64 {
+        result.bytes(self.rows as u64 * self.cols as u64)
     }
 
     pub fn validate(&self) -> Result<(), String> {
@@ -125,13 +126,10 @@ fn div_ceil(a: usize, b: usize) -> usize {
     }
 }
 
-fn bits_to_bytes(bits: u64) -> u64 {
-    (bits + 7) / 8
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::ElemType;
 
     #[test]
     fn issues_one_outer_product_per_cycle_without_tile_fill() {
@@ -178,10 +176,24 @@ mod tests {
             cols: 5,
             pipe_regs: 0,
         };
+        let int4 = ElemWidth::plain(ElemType::Int4);
+        let fp32 = ElemWidth::plain(ElemType::Fp32);
         // A: 3*7*4 = 84 bits -> 11 B; B: 7*5*4 = 140 bits -> 18 B.
-        assert_eq!(outer.tile_operand_bytes(7, 4, 4), 29);
-        assert_eq!(outer.tile_result_bytes(32), 60);
+        assert_eq!(outer.tile_operand_bytes(7, int4, int4), 29);
+        assert_eq!(outer.tile_result_bytes(fp32), 60);
         assert!(OuterProductConfig { rows: 0, ..outer }.validate().is_err());
         assert!(OuterProductConfig { cols: 0, ..outer }.validate().is_err());
+    }
+
+    #[test]
+    fn mx_operands_carry_their_block_scales() {
+        let outer = OuterProductConfig::default();
+        let fp4 = ElemWidth::of(ElemType::Fp4E2M1, 32);
+        let fp32 = ElemWidth::plain(ElemType::Fp32);
+        // 32 rows x 128 of FP4 = 2048 B of data + one scale per row per block;
+        // B is the same, so the tile streams twice that.
+        assert_eq!(outer.tile_operand_bytes(128, fp4, fp4), 2 * (2048 + 32 * 4));
+        // The outer-product array accumulates in whatever the datapath says.
+        assert_eq!(outer.tile_result_bytes(fp32), 32 * 32 * 4);
     }
 }

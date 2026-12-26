@@ -64,6 +64,28 @@ pe.acc -> c
 `Datapath` 可从字符串解析：`fp16xint4`、`int8xint4`，或自定义形式
 `bf16:int4:fp32`（分隔符支持 `x`、`-`、`:`）。
 
+### MX 元素格式
+
+微缩放（MX）格式不是第三个 family，而是 datapath 的一种元素类型：`fp8-e5m2`、
+`fp8-e4m3`、`fp6-e3m2`、`fp6-e2m3`、`fp4-e2m1`。每个 block（`--block-size`，
+默认 32 个元素）共享一个 `E8M0` 缩放字节。`ElemWidth` 把「格式 + block」翻译成
+元素真正占用的线宽与缩放开销：
+
+| 元素格式 | 数据位宽 | 线上占用 | 每 block 缩放 |
+|----------|----------|----------|----------------|
+| `fp8-e5m2` / `fp8-e4m3` | 8 bit | 8 bit | 1 B |
+| `fp6-e3m2` / `fp6-e2m3` | 6 bit | 8 bit（不整除字节通道，按 1 字节占位） | 1 B |
+| `fp4-e2m1` | 4 bit | 4 bit（两元素挤一字节） | 1 B |
+
+因此格式与架构**正交**：`--impl systolic --datapath fp4-e2m1`、`--impl outer
+--mx-format fp4`、`--impl mxcore --mx-format fp8alt` 都是合法组合。三族的 cache
+line 占用、DRAM 流量、split-K partial 与结果写回都从 `MemoryConfig::widths()` 取
+宽度，不含任何「某族专属格式」的分支。
+
+单独写一个 MX 格式等价于 `格式:格式:fp32`；混合格式用三段式，例如
+`fp4-e2m1:fp8-e5m2:fp32`（权重 fp4、激活 fp8、fp32 累加器）。默认结果按操作数
+格式量化写回（每个 block 再带一个缩放字节），`--no-quantize` 改为累加器格式。
+
 ## 对时序模型的影响
 
 引擎按**位**计算 cache line 占用，而非按字节：
@@ -77,12 +99,13 @@ cached_line = (elem_id * elem_bits) / line_bits
 
 | 操作数 | 位宽来源 | 用途 |
 |--------|----------|------|
-| ifmap (激活) | `act_bits()` | 计算激活矩阵的 cache line 占用 |
-| filter (权重) | `weight_bits()` | 计算权重矩阵的 cache line 占用 |
-| ofmap (输出) | `acc_bits()` | 输出写回字节数 |
+| ifmap (激活) | `widths().act` | 计算激活矩阵的 cache line 占用 |
+| filter (权重) | `widths().weight` | 计算权重矩阵的 cache line 占用 |
+| ofmap (输出) | `widths().result` | 输出写回字节数；默认等于累加器宽度 |
 
 这带来的直接效果是 **int4 权重每元素仅 4 bit，一条 64 B line 可装 128 个权重元素**，
-DRAM 读流量相比 fp16 再降一半。输出恒为累加器宽度（fp32 累加器 → 4 B/元素）。
+DRAM 读流量相比 fp16 再降一半。输出默认为累加器宽度（fp32 累加器 → 4 B/元素）；
+操作数使用 MX 格式且未 `--no-quantize` 时，结果按操作数格式写回并额外携带缩放字节。
 
 ### 实测：GEMM 64×64×64，ws，16 KiB SRAM
 
@@ -120,6 +143,7 @@ pub trait Arithmetic {
 | `Fp16` | `F16` | `F16` | f32 | 乘积在 f32 中累加 |
 | `Fp16xInt4` | `F16` | `I4` | f32 | W4A16 |
 | `Int8xInt4` | i8 | `I4` | i32 | W4A8 |
+| `Mx` | `MxElem` | `MxElem` | f32 | MX 元素：格式 + block 的 `E8M0` 缩放 |
 
 ### 元素类型
 
@@ -149,6 +173,9 @@ let c = gemm::<Fp16xInt4>(&a, &b, 2, 3, 2);
 数据通路（精度）与数据流（驻留策略）**完全正交**：任意 `Datapath` 可与任意
 `Dataflow` 组合。驻留策略决定哪些操作数只读一次、占不占 SRAM 容量；数据通路
 决定每个操作数占多少 bit。两者相乘才得到最终的 DRAM 流量。
+
+元素**格式**同样与**架构**正交：MX 格式（连同它的 block 缩放）属于 datapath 与
+memory，不属于 mxcore，所以脉动阵列、广播外积与 MX 核读的是同一套宽度。
 
 例如 `as-os` + `fp16xint4` 是量化 LLM decode 的自然组合：激活驻留阵列、权重
 以 4 bit 流式读取、部分和以 f32 原地累加。

@@ -15,7 +15,7 @@ mod systolic;
 
 pub use systolic::Simulator;
 pub use systolic::{
-    dot, gemm, Arithmetic, Fp16, Fp16xInt4, Fp32, Fp64, Int8xInt4, Pe, F16, I32, I4,
+    dot, gemm, Arithmetic, Fp16, Fp16xInt4, Fp32, Fp64, Int8xInt4, Mx, MxElem, Pe, F16, I32, I4,
 };
 
 /// Errors raised while running a simulation.

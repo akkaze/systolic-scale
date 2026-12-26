@@ -26,8 +26,8 @@ impl: "一个实现 = family（外层）+ variant（内层）" {
   mxcore: "MxCore · 微缩放 tensor core" {
     style.fill: transparent
     style.stroke: "#f472b6"
-    array: "--vector-size × --npe、--reuse、--pipe-regs、--block-size、--tcdm-bits"
-    variant: "variant：--mx-format = fp8 / fp8alt / fp6 / fp6alt / fp4"
+    array: "--vector-size × --npe、--reuse、--pipe-regs、--tcdm-bits"
+    variant: "variant：v×npe 与 reuse 的任意组合"
     array -> variant
   }
 
@@ -44,6 +44,12 @@ impl: "一个实现 = family（外层）+ variant（内层）" {
 `--dataflow` / `--clusters` 只对 `systolic` 生效，`--vector-size` 等只对
 `mxcore` 生效；`--height` / `--width` 由 systolic 与 outer 共用，`--pipe-regs`
 由 mxcore 与 outer 共用。用错 family 会直接报错，而不是被悄悄忽略。
+
+**元素格式不在这个分层里**：`--mx-format` / `--block-size` / `--no-quantize`
+描述的是操作数的元素格式与共享缩放，属于 datapath 与 memory，三族通用。MX 格式
+不是第三族，脉动阵列和广播外积一样能跑 fp4；三族只是按
+`MemoryConfig::widths()` 的线宽去算 cache line 占用与 DRAM 流量。细节见
+[数据通路与混合精度](datapath.md)。
 
 ```bash
 tensorcore gemm --m 128 --n 128 --k 128 --mx-format fp4 --impl mxcore

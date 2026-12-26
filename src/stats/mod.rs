@@ -31,6 +31,11 @@ pub struct Stats {
     /// Which implementation this run describes, family plus variant, e.g.
     /// `systolic ws` or `mxcore vs32xnpe32 reuse64 fp8-e5m2 b32`.
     pub implementation: String,
+    /// Element format of the datapath, e.g. `fp32` or `fp4-e2m1:fp4-e2m1:fp32`.
+    pub element_format: String,
+    /// Bytes of the run that are shared-exponent scales rather than elements;
+    /// zero for a datapath without a microscaling format.
+    pub scale_bytes: u64,
     /// MX tensor-core detail; `None` for other families.
     pub mx: Option<MxStats>,
     /// Broadcast outer-product detail; `None` for other families.
@@ -126,6 +131,8 @@ impl Stats {
             array_width: width,
             dataflow,
             implementation: String::new(),
+            element_format: String::new(),
+            scale_bytes: 0,
             mx: None,
             outer: None,
             folds: 0,
@@ -282,11 +289,18 @@ impl std::fmt::Display for Stats {
             )?;
             writeln!(
                 f,
-                "  mx operands        : {} B in ({}, blocks of {}{}), {} B out",
+                "  mx operands        : {} B in ({}, {}), {} B out",
                 mx.operand_bytes,
                 mx.format,
-                mx.block_size,
-                if mx.quantize { ", quantized" } else { "" },
+                if mx.block_size > 0 {
+                    format!(
+                        "blocks of {}{}",
+                        mx.block_size,
+                        if mx.quantize { ", quantized" } else { "" }
+                    )
+                } else {
+                    "no shared scale".to_string()
+                },
                 mx.result_bytes
             )?;
             writeln!(f, "  mx stream cycles   : {}", mx.stream_cycles)?;
@@ -309,6 +323,15 @@ impl std::fmt::Display for Stats {
                 f,
                 "  outer latency      : {} cycle(s), paid once after the last issue",
                 outer.pipe_regs
+            )?;
+        }
+        // Only a microscaling datapath has anything to say here; a plain run
+        // keeps the report it always had.
+        if self.scale_bytes > 0 {
+            writeln!(
+                f,
+                "  element format     : {} ({} scale bytes)",
+                self.element_format, self.scale_bytes
             )?;
         }
         writeln!(f, "  folds              : {}", self.folds)?;

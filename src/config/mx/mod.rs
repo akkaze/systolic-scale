@@ -10,10 +10,14 @@
 //! * `npe` — the number of parallel dot-product units, equal to the output
 //!   tile width;
 //! * `reuse` — the A-row reuse factor, equal to the output-buffer depth;
-//! * `pipe_regs` — input stages of the elastic pipeline;
-//! * `src` / `block_size` — the MX operand format and its shared-exponent
-//!   block, which together decide the streaming width;
-//! * `quantize` — whether the FP32 result is re-quantized to MX on the way out.
+//! * `pipe_regs` — input stages of the elastic pipeline.
+//!
+//! What it does *not* own is the operand format. An MX element format is a
+//! datapath choice ([`crate::config::Datapath`]) and its shared-exponent block
+//! size a memory choice ([`crate::config::MemoryConfig::block_size`]), exactly
+//! as for any other family: a systolic array or a broadcast outer-product
+//! engine can stream the same format. The core only reads the resulting wire
+//! width to decide how many elements one transport beat carries.
 
 pub mod presets;
 
@@ -21,13 +25,15 @@ use std::str::FromStr;
 
 use serde::{Deserialize, Serialize};
 
+use crate::config::{ElemType, ElemWidth, MemoryConfig};
+
 pub use presets::{MxPreset, MX_PRESETS};
 
 /// Source operand format of an MX block.
 ///
 /// The OCP MX specification pairs each element format with a shared `E8M0`
 /// scale per 32-element block; only the element format is a knob.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 pub enum MxFormat {
     /// `E5M2`: IEEE-style exponents, two mantissa bits (`FP8`).
     #[default]
@@ -88,6 +94,21 @@ impl MxFormat {
             Self::Fp4E2M1 => "fp4-e2m1",
         }
     }
+
+    /// The datapath element type of this format.
+    ///
+    /// The format is a datapath knob, so a run expresses it as an
+    /// [`ElemType`] on the activation and weight operands instead of keeping a
+    /// second copy of it inside the MX core.
+    pub fn elem_type(&self) -> ElemType {
+        match self {
+            Self::Fp8E5M2 => ElemType::Fp8E5M2,
+            Self::Fp8E4M3 => ElemType::Fp8E4M3,
+            Self::Fp6E3M2 => ElemType::Fp6E3M2,
+            Self::Fp6E2M3 => ElemType::Fp6E2M3,
+            Self::Fp4E2M1 => ElemType::Fp4E2M1,
+        }
+    }
 }
 
 impl std::fmt::Display for MxFormat {
@@ -129,12 +150,6 @@ pub struct MxConfig {
     pub reuse: usize,
     /// Input stages of the elastic pipeline.
     pub pipe_regs: usize,
-    /// MX operand format.
-    pub src: MxFormat,
-    /// Elements sharing one `E8M0` scale.
-    pub block_size: usize,
-    /// Re-quantize the FP32 result into the MX format on the way out.
-    pub quantize: bool,
     /// TCDM bus width in bits: the scratchpad's streaming bandwidth.
     pub tcdm_bits: usize,
     /// Datapath lane width in bits. Elements narrower than a lane are packed
@@ -153,9 +168,6 @@ impl Default for MxConfig {
             npe: 32,
             reuse: 64,
             pipe_regs: 4,
-            src: MxFormat::default(),
-            block_size: 32,
-            quantize: true,
             tcdm_bits: 512,
             src_width: 8,
             tile_overhead: 0,
@@ -171,8 +183,8 @@ impl MxConfig {
     /// byte lane) reaches twice the element throughput of `FP8` on the same
     /// array. The RTL agrees: it halves `IterCount` for `FP4`, which only adds
     /// up if a beat retires twice the MACs.
-    pub fn peak_macs_per_cycle(&self) -> usize {
-        self.vector_size * self.npe * self.pack()
+    pub fn peak_macs_per_cycle(&self, elem: ElemWidth) -> usize {
+        self.vector_size * self.npe * self.pack(elem)
     }
 
     /// Data-path lanes of the array, independent of how they are packed.
@@ -182,23 +194,12 @@ impl MxConfig {
 
     /// Dot products one transport beat carries: narrow elements are packed into
     /// a lane, wider-than-lane ones are not.
-    pub fn pack(&self) -> usize {
-        let bits = self.src.bits() as usize;
+    pub fn pack(&self, elem: ElemWidth) -> usize {
+        let bits = elem.bits as usize;
         if self.src_width > 0 && bits > 0 && self.src_width % bits == 0 {
             (self.src_width / bits).max(1)
         } else {
             1
-        }
-    }
-
-    /// Bits one element occupies on the wire: packed for `FP4`, padded for
-    /// `FP6`.
-    pub fn wire_bits(&self) -> usize {
-        let bits = self.src.bits() as usize;
-        if self.src_width > 0 && self.src_width % bits == 0 {
-            bits
-        } else {
-            self.src_width.max(bits)
         }
     }
 
@@ -222,14 +223,14 @@ impl MxConfig {
     /// This is the RTL's `IterCount`: `K * Reuse / (VectorSize * pack)`. A
     /// packed format (`FP4`, two elements per byte lane) therefore needs half
     /// as many beats as its element count suggests.
-    pub fn iterations_per_tile(&self, k: usize) -> usize {
-        div_ceil(k * self.reuse, self.vector_size * self.pack())
+    pub fn iterations_per_tile(&self, k: usize, elem: ElemWidth) -> usize {
+        div_ceil(k * self.reuse, self.vector_size * self.pack(elem))
     }
 
     /// Total dot-product iterations of the whole GEMM.
-    pub fn iterations(&self, m: usize, n: usize, k: usize) -> u64 {
+    pub fn iterations(&self, m: usize, n: usize, k: usize, elem: ElemWidth) -> u64 {
         let tiles = self.row_tiles(m) * self.col_tiles(n);
-        (tiles * self.iterations_per_tile(k)) as u64
+        (tiles * self.iterations_per_tile(k, elem)) as u64
     }
 
     /// Cycles the array is busy.
@@ -239,9 +240,9 @@ impl MxConfig {
     /// pipeline fill (`pipe_regs`) and whatever per-tile overhead the RTL shows
     /// (`tile_overhead`, measured by `scripts/mxcore_calibrate.sh`). The result
     /// is the 0-based index of the last cycle, like the systolic engine's.
-    pub fn compute_cycles(&self, m: usize, n: usize, k: usize) -> u64 {
+    pub fn compute_cycles(&self, m: usize, n: usize, k: usize, elem: ElemWidth) -> u64 {
         let tiles = (self.row_tiles(m) * self.col_tiles(n)) as u64;
-        let per_tile = self.iterations_per_tile(k) as u64
+        let per_tile = self.iterations_per_tile(k, elem) as u64
             + self.pipe_regs.max(1) as u64
             + self.tile_overhead as u64;
         (tiles * per_tile).saturating_sub(1)
@@ -250,39 +251,28 @@ impl MxConfig {
     /// Bytes one output tile streams in: A rows, B columns and their scales.
     ///
     /// A tile is `reuse × k` elements, B is `k × npe`, and each MX block of
-    /// `block_size` elements carries one `E8M0` scale byte per row and per
-    /// column respectively. Elements use their wire width, so `FP6` costs one
-    /// byte per element while `FP4` costs half.
-    pub fn tile_operand_bytes(&self, k: usize) -> u64 {
-        let elem = self.wire_bits() as u64;
-        let a = self.reuse as u64 * k as u64 * elem / 8;
-        let b = k as u64 * self.npe as u64 * elem / 8;
-        let blocks = div_ceil(k, self.block_size) as u64;
-        let scales = self.reuse as u64 * blocks + self.npe as u64 * blocks;
-        // Sub-byte elements still occupy whole bytes on the wire.
-        a + b
-            + scales
-            + sub_byte_padding(self.reuse * k, self.wire_bits() as u32)
-            + sub_byte_padding(k * self.npe, self.wire_bits() as u32)
+    /// shared-scale elements carries one `E8M0` byte per row and per column
+    /// respectively. Elements use their wire width, so `FP6` costs one byte per
+    /// element while `FP4` costs half.
+    pub fn tile_operand_bytes(&self, k: usize, act: ElemWidth, weight: ElemWidth) -> u64 {
+        act.rows_bytes(self.reuse as u64, k as u64) + weight.rows_bytes(self.npe as u64, k as u64)
     }
 
-    /// Bytes one output tile writes: FP32 partials, or MX elements plus scales
-    /// when the quantizer is enabled.
-    pub fn tile_result_bytes(&self) -> u64 {
-        let elems = self.reuse as u64 * self.npe as u64;
-        if self.quantize {
-            let blocks = div_ceil(self.reuse * self.npe, self.block_size) as u64;
-            elems * self.src.bits() as u64 / 8
-                + blocks
-                + sub_byte_padding(elems as usize, self.src.bits())
-        } else {
-            elems * 4
-        }
+    /// Bytes one output tile writes: FP32 partials, or the operand format plus
+    /// scales when the result is quantized on the way out.
+    pub fn tile_result_bytes(&self, result: ElemWidth) -> u64 {
+        result.bytes((self.reuse * self.npe) as u64)
     }
 
     /// Scratchpad cycles to stream one tile in and out at `tcdm_bits`.
-    pub fn tile_stream_cycles(&self, k: usize) -> u64 {
-        self.stream_cycles(self.tile_operand_bytes(k) + self.tile_result_bytes())
+    pub fn tile_stream_cycles(
+        &self,
+        k: usize,
+        act: ElemWidth,
+        weight: ElemWidth,
+        result: ElemWidth,
+    ) -> u64 {
+        self.stream_cycles(self.tile_operand_bytes(k, act, weight) + self.tile_result_bytes(result))
     }
 
     /// Scratchpad cycles for `bytes` at the configured bus width.
@@ -297,24 +287,28 @@ impl MxConfig {
     }
 
     /// Relations the RTL requires, checked once instead of assumed later.
-    pub fn validate(&self) -> Result<(), String> {
+    ///
+    /// The block size is a memory-side property, so it is read from `mem`
+    /// rather than kept here; that is what lets any family use MX formats.
+    pub fn validate(&self, mem: &MemoryConfig) -> Result<(), String> {
         if self.vector_size == 0 || self.npe == 0 || self.reuse == 0 {
             return Err("mxcore needs vector-size, npe and reuse >= 1".to_string());
         }
-        if self.block_size == 0 {
+        let block = mem.block_size;
+        if block == 0 {
             return Err("mxcore needs a non-zero MX block size".to_string());
         }
-        if self.vector_size % self.block_size != 0 {
+        if self.vector_size % block != 0 {
             return Err(format!(
                 "vector-size {} must be a multiple of the MX block size {}",
-                self.vector_size, self.block_size
+                self.vector_size, block
             ));
         }
-        if self.npe % self.block_size != 0 && self.block_size % self.npe != 0 {
+        if self.npe % block != 0 && block % self.npe != 0 {
             // The quantizer needs a whole number of blocks per tile row.
             return Err(format!(
                 "npe {} and MX block size {} must divide each other",
-                self.npe, self.block_size
+                self.npe, block
             ));
         }
         if self.tcdm_bits == 0 || self.tcdm_bits % 8 != 0 {
@@ -330,10 +324,14 @@ impl MxConfig {
     }
 
     /// One-line description used by reports and presets.
-    pub fn label(&self) -> String {
+    pub fn label(&self, mem: &MemoryConfig) -> String {
         format!(
             "vs{}xnpe{} reuse{} {} b{}",
-            self.vector_size, self.npe, self.reuse, self.src, self.block_size
+            self.vector_size,
+            self.npe,
+            self.reuse,
+            mem.datapath.act().name(),
+            mem.block_size
         )
     }
 }
@@ -354,15 +352,19 @@ fn div_ceil_u64(a: u64, b: u64) -> u64 {
     }
 }
 
-/// Extra bytes a sub-byte element count needs before it fills whole words.
-fn sub_byte_padding(elems: usize, elem_bits: u32) -> u64 {
-    let bits = elems as u64 * elem_bits as u64;
-    u64::from(bits % 8 != 0)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn fp8() -> ElemWidth {
+        ElemWidth::of(ElemType::Fp8E5M2, 32)
+    }
+    fn fp4() -> ElemWidth {
+        ElemWidth::of(ElemType::Fp4E2M1, 32)
+    }
+    fn fp6() -> ElemWidth {
+        ElemWidth::of(ElemType::Fp6E3M2, 32)
+    }
 
     #[test]
     fn format_parsing() {
@@ -394,6 +396,17 @@ mod tests {
             MxFormat::Fp4E2M1.exponent() + MxFormat::Fp4E2M1.mantissa() + 1,
             4
         );
+        // The format *is* a datapath element type, so both spellings agree.
+        for format in [
+            MxFormat::Fp8E5M2,
+            MxFormat::Fp8E4M3,
+            MxFormat::Fp6E3M2,
+            MxFormat::Fp6E2M3,
+            MxFormat::Fp4E2M1,
+        ] {
+            assert_eq!(format.elem_type().name(), format.name());
+            assert_eq!(format.elem_type().bits(), format.bits());
+        }
     }
 
     #[test]
@@ -402,24 +415,16 @@ mod tests {
         assert_eq!(mx.row_tiles(128), 2); // A_ROW_TILES = M/Reuse
         assert_eq!(mx.col_tiles(128), 4); // B_COL_TILES = N/NPE
         assert_eq!(mx.inner_tiles(128), 4); // INNER_TILES = K/VectorSize
-        assert_eq!(mx.iterations_per_tile(128), 256); // IterCount = K*Reuse/VS
-        assert_eq!(mx.iterations(128, 128, 128), 2048);
+        assert_eq!(mx.iterations_per_tile(128, fp8()), 256); // IterCount
+        assert_eq!(mx.iterations(128, 128, 128, fp8()), 2048);
         // Packed FP4 operands put two elements in a lane, so the RTL halves
         // IterCount exactly like the testbench does.
-        let fp4 = MxConfig {
-            src: MxFormat::Fp4E2M1,
-            ..MxConfig::default()
-        };
-        assert_eq!(fp4.pack(), 2);
-        assert_eq!(fp4.iterations_per_tile(128), 128);
-        assert_eq!(fp4.iterations(128, 128, 128), 1024);
+        assert_eq!(mx.pack(fp4()), 2);
+        assert_eq!(mx.iterations_per_tile(128, fp4()), 128);
+        assert_eq!(mx.iterations(128, 128, 128, fp4()), 1024);
         // FP6 does not divide the lane, so it stays one element per byte.
-        let fp6 = MxConfig {
-            src: MxFormat::Fp6E3M2,
-            ..MxConfig::default()
-        };
-        assert_eq!(fp6.pack(), 1);
-        assert_eq!(fp6.wire_bits(), 8);
+        assert_eq!(mx.pack(fp6()), 1);
+        assert_eq!(fp6().bits, 8);
     }
 
     #[test]
@@ -429,20 +434,16 @@ mod tests {
         let macs = (m * n * k) as u64;
         assert_eq!(
             macs,
-            mx.iterations(m, n, k) * mx.peak_macs_per_cycle() as u64
+            mx.iterations(m, n, k, fp8()) * mx.peak_macs_per_cycle(fp8()) as u64
         );
         let tiles = (mx.row_tiles(m) * mx.col_tiles(n)) as u64;
-        assert_eq!(mx.compute_cycles(m, n, k), tiles * (256 + 4) - 1);
+        assert_eq!(mx.compute_cycles(m, n, k, fp8()), tiles * (256 + 4) - 1);
         // A packed format doubles the MACs per beat, so the same invariant
         // holds one beat count half as large.
-        let fp4 = MxConfig {
-            src: MxFormat::Fp4E2M1,
-            ..MxConfig::default()
-        };
-        assert_eq!(fp4.peak_macs_per_cycle(), 2048);
+        assert_eq!(mx.peak_macs_per_cycle(fp4()), 2048);
         assert_eq!(
             macs,
-            fp4.iterations(m, n, k) * fp4.peak_macs_per_cycle() as u64
+            mx.iterations(m, n, k, fp4()) * mx.peak_macs_per_cycle(fp4()) as u64
         );
     }
 
@@ -463,13 +464,10 @@ mod tests {
         // 2 ns clock: 64^3 finished at 495 ns and 128^3 at 2337 ns, and the
         // testbench itself costs ~112 cycles (reset, job acquire, register
         // writes). Subtracting that harness cost leaves the array latency.
-        let mx = MxConfig {
-            src: MxFormat::Fp4E2M1,
-            ..MxConfig::default()
-        };
+        let mx = MxConfig::default();
         let cases = [(64usize, 495.0 / 2.0), (128, 2337.0 / 2.0)];
         for (dim, rtl_cycles) in cases {
-            let model = mx.compute_cycles(dim, dim, dim) as f64;
+            let model = mx.compute_cycles(dim, dim, dim, fp4()) as f64;
             let harness = rtl_cycles - model;
             assert!(
                 (111.0..=114.0).contains(&harness),
@@ -479,34 +477,43 @@ mod tests {
     }
 
     #[test]
-    fn sub_byte_streams_are_byte_padded() {
-        let mut mx = MxConfig {
-            src: MxFormat::Fp4E2M1,
-            ..MxConfig::default()
-        };
-        // 64 A rows x 130 K elements of 4-bit data = 4160 bytes exactly.
-        assert_eq!(sub_byte_padding(64 * 130, 4), 0);
-        assert_eq!(sub_byte_padding(3, 4), 1);
-        assert_eq!(sub_byte_padding(2, 4), 0);
-        assert_eq!(sub_byte_padding(1, 8), 0);
-        // Quantized results carry one scale per 32 elements.
-        mx.quantize = true;
-        let bytes = mx.tile_result_bytes();
+    fn tile_streams_count_scales_per_row() {
+        let mx = MxConfig::default();
+        // A: 64 x 128 fp8 = 8192 B, B: 128 x 32 = 4096 B, and one scale byte
+        // per row per 32-element block: 64 * 4 + 32 * 4 = 384 B.
+        assert_eq!(mx.tile_operand_bytes(128, fp8(), fp8()), 8192 + 4096 + 384);
+        // FP4 halves the data, FP6 keeps a byte per element.
+        assert_eq!(mx.tile_operand_bytes(128, fp4(), fp4()), 4096 + 2048 + 384);
+        assert_eq!(mx.tile_operand_bytes(128, fp6(), fp6()), 8192 + 4096 + 384);
+        // Quantized results carry one scale per 32 elements; a plain
+        // accumulator writes four bytes per element and no scales.
         let elems = (mx.reuse * mx.npe) as u64;
-        assert_eq!(bytes, elems * 4 / 8 + elems / 32);
+        assert_eq!(mx.tile_result_bytes(fp4()), elems * 4 / 8 + elems / 32);
+        assert_eq!(
+            mx.tile_result_bytes(ElemWidth::plain(ElemType::Fp32)),
+            elems * 4
+        );
     }
 
     #[test]
     fn validation_rejects_impossible_shapes() {
+        let mem = MemoryConfig::default();
         let mut mx = MxConfig::default();
-        assert!(mx.validate().is_ok());
+        assert!(mx.validate(&mem).is_ok());
         mx.vector_size = 0;
-        assert!(mx.validate().is_err());
+        assert!(mx.validate(&mem).is_err());
         let mut mx = MxConfig::default();
         mx.vector_size = 48; // not a multiple of the 32-element block
-        assert!(mx.validate().is_err());
+        assert!(mx.validate(&mem).is_err());
         let mut mx = MxConfig::default();
         mx.tcdm_bits = 12;
-        assert!(mx.validate().is_err());
+        assert!(mx.validate(&mem).is_err());
+        // The block size lives in the memory config, so that is where a zero
+        // one is rejected.
+        let zero_block = MemoryConfig {
+            block_size: 0,
+            ..MemoryConfig::default()
+        };
+        assert!(MxConfig::default().validate(&zero_block).is_err());
     }
 }

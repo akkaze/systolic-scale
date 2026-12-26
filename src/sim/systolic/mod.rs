@@ -18,6 +18,6 @@ mod operands;
 mod schedule;
 
 pub use compute::{
-    dot, gemm, Arithmetic, Fp16, Fp16xInt4, Fp32, Fp64, Int8xInt4, Pe, F16, I32, I4,
+    dot, gemm, Arithmetic, Fp16, Fp16xInt4, Fp32, Fp64, Int8xInt4, Mx, MxElem, Pe, F16, I32, I4,
 };
 pub use engine::Simulator;

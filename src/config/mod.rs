@@ -16,7 +16,7 @@ pub mod systolic;
 
 use std::path::PathBuf;
 
-pub use datapath::{Datapath, ElemType};
+pub use datapath::{Datapath, ElemType, ElemWidth, OperandWidths};
 pub use memory::{
     DramBind, GroupBalance, Lanes, Layouts, Reduction, SplitAxis, SramConfig, TensorLayout,
 };
@@ -61,19 +61,27 @@ impl Implementation {
     }
 
     /// Family plus variant, e.g. `systolic ws` or `mxcore vs32xnpe32 …`.
-    pub fn label(&self) -> String {
+    ///
+    /// The element format is part of the label only where it belongs to the
+    /// variant (an MX core's operand format); for the other families it is a
+    /// datapath setting reported separately.
+    pub fn label(&self, mem: &MemoryConfig) -> String {
         match self {
             Self::Systolic(a) => format!("systolic {}", a.dataflow),
-            Self::MxCore(m) => format!("mxcore {}", m.label()),
+            Self::MxCore(m) => format!("mxcore {}", m.label(mem)),
             Self::OuterProduct(o) => format!("outer {}", o.label()),
         }
     }
 
     /// MAC slots available per cycle, summed over clusters where relevant.
-    pub fn peak_macs_per_cycle(&self) -> usize {
+    ///
+    /// The width comes from the memory configuration: a packed format makes an
+    /// MX core retire more dot products per beat, and the systolic/outer
+    /// families do not care how wide the elements are.
+    pub fn peak_macs_per_cycle(&self, mem: &MemoryConfig) -> usize {
         match self {
             Self::Systolic(a) => a.peak_macs_per_cycle(),
-            Self::MxCore(m) => m.peak_macs_per_cycle(),
+            Self::MxCore(m) => m.peak_macs_per_cycle(mem.widths().act),
             Self::OuterProduct(o) => o.peak_macs_per_cycle(),
         }
     }
@@ -147,6 +155,12 @@ pub struct MemoryConfig {
     /// PE datapath: activation / weight / accumulator element types. Drives
     /// per-operand element widths for cache-line occupancy and DRAM traffic.
     pub datapath: Datapath,
+    /// Elements sharing one `E8M0` scale when the datapath uses a microscaling
+    /// format. Formats without a shared scale ignore it.
+    pub block_size: usize,
+    /// Write `C` back in the operand's element format instead of the
+    /// accumulator's. Only a microscaling operand format makes a difference.
+    pub quantize_result: bool,
     /// Sustained bus bandwidth in bytes per DRAM cycle.
     pub bytes_per_cycle: f64,
     /// DRAM cycles per array cycle (1 = same clock).
@@ -166,6 +180,8 @@ impl Default for MemoryConfig {
             lanes: Lanes::default(),
             reduction: Reduction::default(),
             datapath: Datapath::Fp32,
+            block_size: 32,
+            quantize_result: true,
             bytes_per_cycle: 64.0,
             mem_clock_ratio: 1,
         }
@@ -188,6 +204,47 @@ impl MemoryConfig {
     /// Legacy accessor: activation element width in bytes.
     pub fn elem_bytes(&self) -> usize {
         (self.act_bits() as usize + 7) / 8
+    }
+
+    /// Wire widths of the three operands and of the accumulator.
+    ///
+    /// This is what the timing model reads: a plain format yields its own bit
+    /// width with no scales, an MX format adds one `E8M0` byte per block, and a
+    /// quantising result is written in the operand format rather than the
+    /// accumulator's.
+    pub fn widths(&self) -> OperandWidths {
+        let act = ElemWidth::of(self.datapath.act(), self.block_size);
+        let weight = ElemWidth::of(self.datapath.weight(), self.block_size);
+        let acc = ElemWidth::of(self.datapath.acc(), self.block_size);
+        let result = if self.datapath.act().is_mx() && self.quantize_result {
+            act
+        } else {
+            acc
+        };
+        OperandWidths {
+            act,
+            weight,
+            result,
+            acc,
+        }
+    }
+
+    /// Scale bytes the three tensors carry, in `A`, `B`, `C` order.
+    ///
+    /// Zero unless the corresponding operand uses a microscaling format; the
+    /// per-run reports use it to show how much of the traffic is scales.
+    pub fn scale_bytes(&self, m: usize, n: usize, k: usize) -> u64 {
+        let w = self.widths();
+        let tensors = [
+            (w.act, m as u64 * k as u64),
+            (w.weight, k as u64 * n as u64),
+            (w.result, m as u64 * n as u64),
+        ];
+        tensors
+            .iter()
+            .filter(|(width, _)| width.scaled())
+            .map(|(width, elems)| elems.div_ceil(width.block as u64))
+            .sum()
     }
 
     /// Independent transfer streams the memory side can serve in one cycle.
@@ -286,6 +343,11 @@ impl SimConfig {
         if mem.sram.banks > 0 && mem.sram.bank_width_b == 0 {
             return Err("sram banks need a non-empty bank word".to_string());
         }
+        // The shared scale every MX format carries is a memory-side property:
+        // it applies to whichever family streams those elements.
+        if mem.block_size == 0 {
+            return Err("the MX block size must be at least 1".to_string());
+        }
         // Family-specific relations live with that family, so the top level only
         // dispatches: a systolic array checks its cluster count, an MX core its
         // dot-product and block geometry, an outer product its tile shape.
@@ -295,7 +357,7 @@ impl SimConfig {
                     return Err("clusters must be at least 1".to_string());
                 }
             }
-            Implementation::MxCore(mx) => mx.validate()?,
+            Implementation::MxCore(mx) => mx.validate(mem)?,
             Implementation::OuterProduct(outer) => outer.validate()?,
         }
         let sliced = mem.lanes.act.max(mem.lanes.weight).max(mem.lanes.acc) > 1;

@@ -64,6 +64,23 @@ cfg.double_buffer = true;
 权重天然以 0.5 字节参与流量统计。`elem_bytes()` 是遗留的激活字节数访问器
 （向上取整），仅用于兼容。
 
+三族真正读取的是 `MemoryConfig::widths()`：它返回 `OperandWidths { act, weight,
+result, acc }`，每个都是 `ElemWidth`（线宽 + 共享缩放 block）。MX 格式的
+`--block-size`（`MemoryConfig::block_size`）与结果是否量化
+（`MemoryConfig::quantize_result`）也在这层，因此把格式挂到任意实现上都成立：
+
+```rust
+use tensorcore_sim::{Datapath, ElemType};
+
+// 脉动阵列跑 fp4 操作数：结果按操作数格式写回，每 32 个元素一个缩放字节
+cfg.memory.datapath = Datapath::Custom(ElemType::Fp4E2M1, ElemType::Fp4E2M1, ElemType::Fp32);
+cfg.memory.block_size = 32;
+let widths = cfg.memory.widths();
+assert_eq!(widths.act.bits, 4);
+assert_eq!(widths.act.block, 32);
+assert_eq!(widths.result, widths.act, "量化结果写回按操作数格式");
+```
+
 广播外积使用自己的 family 配置，行列数与固定结果延迟都是普通字段：
 
 ```rust
@@ -235,8 +252,23 @@ pub trait Arithmetic {
 ```
 
 四个关联类型相互独立，因此 `Fp16xInt4` 的 `A = F16`、`B = I4`、`Acc = f32`。
-内置实现：`Fp32`、`Fp64`、`I32`、`Fp16`、`Fp16xInt4`、`Int8xInt4`。
+内置实现：`Fp32`、`Fp64`、`I32`、`Fp16`、`Fp16xInt4`、`Int8xInt4`、`Mx`。
 自定义只需实现 `mul` 与 `add`，`mac` 有默认体。
+
+`Mx` 的元素类型是 `MxElem { format, bits, scale }`：格式与 block 的 `E8M0`
+缩放都参与解码，`MxElem::value()` 给出乘法器看到的数值，因此三族的 MX 结果都能
+用它做数值核对：
+
+```rust
+use tensorcore_sim::sim::{dot, Mx, MxElem};
+use tensorcore_sim::MxFormat;
+
+// fp4 的全部 16 个码值自点积：正负各半，平方和为 137（缩放 2^0）
+let block: Vec<MxElem> = (0u8..16)
+    .map(|bits| MxElem::new(MxFormat::Fp4E2M1, bits, 0x7f))
+    .collect();
+assert_eq!(dot::<Mx>(&block, &block), 137.0);
+```
 
 ### `Pe` 与辅助函数
 

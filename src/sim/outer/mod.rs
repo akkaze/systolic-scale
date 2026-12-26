@@ -56,7 +56,9 @@ pub(crate) fn simulate(
         outer.cols,
         "outer".to_string(),
     );
-    stats.implementation = cfg.implementation.label();
+    stats.implementation = cfg.implementation.label(&cfg.memory);
+    stats.element_format = cfg.memory.datapath.name();
+    stats.scale_bytes = cfg.memory.scale_bytes(gemm.m, gemm.n, gemm.k);
     stats.peak_macs_per_cycle = outer.peak_macs_per_cycle();
     stats.folds = tiles as u64;
     stats.macs = gemm.macs();
@@ -81,9 +83,9 @@ pub(crate) fn simulate(
         stats.macs as f64 / (active_cycles as f64 * peak)
     };
 
-    let operand_bytes =
-        outer.tile_operand_bytes(gemm.k, cfg.memory.act_bits(), cfg.memory.weight_bits());
-    let result_bytes = outer.tile_result_bytes(cfg.memory.acc_bits());
+    let widths = cfg.memory.widths();
+    let operand_bytes = outer.tile_operand_bytes(gemm.k, widths.act, widths.weight);
+    let result_bytes = outer.tile_result_bytes(widths.result);
 
     let mut read_buffer = ReadBuffer::default();
     let mut write_buffer = WriteBuffer::default();
@@ -111,8 +113,8 @@ pub(crate) fn simulate(
         issue_cycles: issues,
         activation_fanout: outer.activation_fanout(),
         weight_fanout: outer.weight_fanout(),
-        activation_bus_bits: outer.activation_bus_bits(cfg.memory.act_bits()),
-        weight_bus_bits: outer.weight_bus_bits(cfg.memory.weight_bits()),
+        activation_bus_bits: outer.activation_bus_bits(widths.act.bits),
+        weight_bus_bits: outer.weight_bus_bits(widths.weight.bits),
         operand_bytes: operand_bytes * tiles as u64,
         result_bytes: result_bytes * tiles as u64,
     });

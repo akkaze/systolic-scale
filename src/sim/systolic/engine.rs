@@ -22,7 +22,8 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::config::{
-    ArrayConfig, GroupBalance, Layouts, Reduction, SimConfig, SplitAxis, TensorLayout,
+    ArrayConfig, ElemWidth, GroupBalance, Layouts, OperandWidths, Reduction, SimConfig, SplitAxis,
+    TensorLayout,
 };
 use crate::sim::Error;
 use crate::stats::Stats;
@@ -177,7 +178,9 @@ impl Simulator {
             self.array.width,
             self.array.dataflow.to_string(),
         );
-        stats.implementation = self.cfg.implementation.label();
+        stats.implementation = self.cfg.implementation.label(&self.cfg.memory);
+        stats.element_format = self.cfg.memory.datapath.name();
+        stats.scale_bytes = self.cfg.memory.scale_bytes(gemm.m, gemm.n, gemm.k);
         stats.peak_macs_per_cycle = self.array.peak_macs_per_cycle();
         stats.clusters = self.array.clusters.max(1);
         stats.split = self.array.split.as_str().to_string();
@@ -209,9 +212,9 @@ impl Simulator {
         stats.mapping_efficiency = schedule.mapping_eff;
         stats.compute_utilization = schedule.compute_util;
 
-        let act_bits = self.cfg.memory.act_bits() as u64;
-        let weight_bits = self.cfg.memory.weight_bits() as u64;
-        let acc_bits = self.cfg.memory.acc_bits() as u64;
+        let widths = self.cfg.memory.widths();
+        let act_bits = widths.act.bits as u64;
+        let weight_bits = widths.weight.bits as u64;
         let line = self.dram.tx_bytes();
         let line_bits = line * 8;
         let ratio = self.cfg.memory.mem_clock_ratio.max(1);
@@ -240,13 +243,14 @@ impl Simulator {
         let tau_w = layouts
             .filter
             .tau_for_lanes(cycle_w, lanes.weight, weight_bits, bank_w);
-        let tau_acc = layouts
-            .ofmap
-            .tau_for_lanes(cycle_acc, lanes.acc, acc_bits, bank_w);
+        let tau_acc =
+            layouts
+                .ofmap
+                .tau_for_lanes(cycle_acc, lanes.acc, widths.result.bits as u64, bank_w);
 
         // Any non-contiguous layout needs one conversion pass over the tensor
         // set before the first operator runs; the contiguous layout needs none.
-        self.account_layout_conversion(gemm, &mut stats, act_bits, weight_bits, acc_bits);
+        self.account_layout_conversion(gemm, &mut stats, widths);
 
         // SCALE-Sim reports the 0-based index of the last cycle.
         stats.compute_cycles = rows.saturating_sub(1) as u64;
@@ -268,7 +272,7 @@ impl Simulator {
                             id,
                             base_ofmap,
                             ofmap_shape,
-                            acc_bits,
+                            widths.result,
                             line_bits,
                             tau_acc,
                         );
@@ -311,7 +315,7 @@ impl Simulator {
                     id,
                     base_ifmap,
                     ifmap_shape,
-                    act_bits,
+                    widths.act,
                     line_bits,
                     tau_act,
                     residency.ifmap,
@@ -329,7 +333,7 @@ impl Simulator {
                     id,
                     base_filter,
                     filter_shape,
-                    weight_bits,
+                    widths.weight,
                     line_bits,
                     tau_w,
                     residency.filter,
@@ -348,7 +352,7 @@ impl Simulator {
                     id,
                     base_ofmap,
                     ofmap_shape,
-                    acc_bits,
+                    widths.result,
                     line_bits,
                     tau_acc,
                 );
@@ -432,11 +436,11 @@ impl Simulator {
             return Ok(());
         }
         let clusters = self.clustering.clusters;
-        let acc_bits = self.cfg.memory.acc_bits() as u64;
+        let widths = self.cfg.memory.widths();
         let elems = gemm.m as u64 * gemm.n as u64;
         // Whole bytes, rounded up: a sub-byte accumulator still needs its last
         // byte, and truncating would understate what has to be resident.
-        let partial_bytes = div_ceil(elems * acc_bits, 8);
+        let partial_bytes = widths.acc.bytes(elems);
         if partial_bytes == 0 {
             return Ok(());
         }
@@ -497,23 +501,20 @@ impl Simulator {
     ///
     /// The pass happens once, before the first operator and after the last, so
     /// it is a start-up cost of the layout and not part of the steady state.
-    fn account_layout_conversion(
-        &mut self,
-        gemm: Gemm,
-        stats: &mut Stats,
-        act_bits: u64,
-        weight_bits: u64,
-        acc_bits: u64,
-    ) {
+    fn account_layout_conversion(&mut self, gemm: Gemm, stats: &mut Stats, widths: OperandWidths) {
         let (m, n, k) = (gemm.m as u64, gemm.n as u64, gemm.k as u64);
-        let operand_bytes = [m * k * act_bits, k * n * weight_bits, m * n * acc_bits];
+        let operand_bytes = [
+            widths.act.bytes(m * k),
+            widths.weight.bytes(k * n),
+            widths.result.bytes(m * n),
+        ];
         let moved: u64 = self
             .layouts
             .all()
             .iter()
             .zip(operand_bytes)
             .filter(|(layout, _)| layout.requires_conversion())
-            .map(|(_, bits)| conversion_bytes(bits / 8))
+            .map(|(_, bytes)| conversion_bytes(bytes))
             .sum();
         if moved == 0 {
             return;
@@ -572,30 +573,31 @@ impl Simulator {
     }
 
     /// Access one operand element; returns the layout group of its cache line
-    /// when that line has to come from DRAM. `elem_bits` is the per-element
-    /// width in bits (so int4 weights share lines at 128 elements per 64 B
-    /// line). `base` is the operand's first element id: the layout permutes the
-    /// operand on its own, so only the local index `id - base` is permuted.
+    /// when that line has to come from DRAM. `width` is the per-element width,
+    /// including the block scales an MX format carries (so int4 weights share
+    /// lines at 128 elements per 64 B line). `base` is the operand's first
+    /// element id: the layout permutes the operand on its own, so only the local
+    /// index `id - base` is permuted.
     fn touch(
         &mut self,
         layout: TensorLayout,
         id: i64,
         base: i64,
         shape: (usize, usize),
-        elem_bits: u64,
+        width: ElemWidth,
         line_bits: u64,
         tau: usize,
         pinned: bool,
         addrs: &mut Vec<u64>,
     ) -> Option<usize> {
         let (pid, group) = Self::locate(layout, id, base, shape, tau);
-        let cached = (pid * elem_bits) / line_bits;
+        let cached = width.line(pid, line_bits);
         if pinned {
             // The element stays in the array, so its line is fetched only once.
             self.pinned.insert(cached).then_some(group)
         } else {
             // Bank conflicts are scored on the byte address of this access.
-            addrs.push(pid * elem_bits / 8);
+            addrs.push(width.addr(pid));
             (!self.sram.access(cached, line_bits / 8)).then_some(group)
         }
     }
@@ -623,12 +625,12 @@ impl Simulator {
         id: i64,
         base: i64,
         shape: (usize, usize),
-        acc_bits: u64,
+        width: ElemWidth,
         line_bits: u64,
         tau: usize,
     ) -> (u64, u64) {
         let (pid, _) = Self::locate(layout, id, base, shape, tau);
-        ((pid * acc_bits) / line_bits, pid * acc_bits / 8)
+        (width.line(pid, line_bits), width.addr(pid))
     }
 
     /// Issue the misses of one array cycle, one stream per layout group, and
@@ -653,9 +655,12 @@ impl Simulator {
         tau: usize,
         stats: &mut Stats,
     ) -> Result<(), Error> {
-        let acc_bits = self.cfg.memory.acc_bits() as u64;
-        let elem = acc_bits / 8;
-        let mut per_group = vec![0u64; group_count(self.layouts.ofmap, shape.0, shape.1, tau)];
+        let result = self.cfg.memory.widths().result;
+        let groups = group_count(self.layouts.ofmap, shape.0, shape.1, tau);
+        // Count the elements per layout group first, then convert the count to
+        // bytes: an MX result pays a scale byte per block, so the cost of one
+        // element is not a constant.
+        let mut counts = vec![0u64; groups];
         for &id in &self.written {
             let g = group_of(
                 self.layouts.ofmap,
@@ -664,8 +669,9 @@ impl Simulator {
                 (id - base) as u64,
                 tau,
             );
-            per_group[g] += elem;
+            counts[g] += 1;
         }
+        let per_group: Vec<u64> = counts.iter().map(|&n| result.bytes(n)).collect();
         if per_group.iter().all(|&b| b == 0) {
             return Ok(());
         }

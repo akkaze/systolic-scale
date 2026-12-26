@@ -24,6 +24,8 @@
 // Low-precision element types
 // ---------------------------------------------------------------------------
 
+use crate::config::MxFormat;
+
 /// IEEE 754 binary16 (half precision), stored as its raw bit pattern.
 ///
 /// Only conversion to/from `f32` is needed here because the mixed-precision
@@ -325,8 +327,71 @@ impl Arithmetic for Int8xInt4 {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Microscaling
+// ---------------------------------------------------------------------------
+
+/// One microscaling element: its format, the raw code and the `E8M0` scale of
+/// the block it belongs to.
+///
+/// The block scale is decoded together with the element, so `value()` is the
+/// number the multiplier actually sees. Any family that streams such operands —
+/// a systolic array, a broadcast outer-product engine or an MX core — can be
+/// checked numerically through it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct MxElem {
+    /// Element format, which fixes the exponent/mantissa split.
+    pub format: MxFormat,
+    /// Raw element code, `format.bits()` wide.
+    pub bits: u8,
+    /// `E8M0` scale byte shared by the block.
+    pub scale: u8,
+}
+
+impl MxElem {
+    pub fn new(format: MxFormat, bits: u8, scale: u8) -> Self {
+        Self {
+            format,
+            bits,
+            scale,
+        }
+    }
+
+    /// The element value after applying its block scale, in `f32`.
+    pub fn value(self) -> f32 {
+        self.format.decode_value(self.bits, self.scale) as f32
+    }
+}
+
+/// Microscaling PE: both operands are MX elements and the product is
+/// accumulated in `f32`.
+///
+/// A dot product applies one scale per block, `sᴀ·sʙ·Σ aₑbₑ`; multiplying each
+/// element by its own block scale and summing gives exactly that, because every
+/// element of a block shares the scale.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Mx;
+
+impl Arithmetic for Mx {
+    type A = MxElem;
+    type B = MxElem;
+    type Prod = f32;
+    type Acc = f32;
+
+    fn zero() -> f32 {
+        0.0
+    }
+    fn mul(a: MxElem, b: MxElem) -> f32 {
+        a.value() * b.value()
+    }
+    fn add(acc: f32, prod: f32) -> f32 {
+        acc + prod
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use super::super::pe::{dot, gemm};
     use super::*;
 
     #[test]
@@ -384,5 +449,46 @@ mod tests {
             acc = Int8xInt4::mac(acc, 7i8, I4::new(7));
         }
         assert_eq!(acc, 7 * 7 * 1000);
+    }
+
+    #[test]
+    fn mx_elements_decode_their_block_scale() {
+        // FP4 E2M1 code 0x7 is 6.0, and scale 0x7f is 2^0 while 0x81 is 2^2.
+        let e = MxElem::new(MxFormat::Fp4E2M1, 0x07, 0x7f);
+        assert_eq!(e.value(), 6.0);
+        assert_eq!(MxElem::new(MxFormat::Fp4E2M1, 0x07, 0x81).value(), 24.0);
+        // The same bits in a format that keeps no infinity are still finite.
+        assert_eq!(MxElem::new(MxFormat::Fp6E3M2, 0x1f, 0x7f).value(), 28.0);
+    }
+
+    #[test]
+    fn mx_dot_product_is_one_scale_per_block() {
+        // Every FP4 code 0..16 against itself: the positive half sums to
+        // 0 + 0.25 + 1 + 2.25 + 4 + 9 + 16 + 36 = 68.5, and the negative half
+        // squares to the same, so a block at 2^0 dots to 137.0 exactly.
+        let block: Vec<MxElem> = (0u8..16)
+            .map(|bits| MxElem::new(MxFormat::Fp4E2M1, bits, 0x7f))
+            .collect();
+        assert_eq!(dot::<Mx>(&block, &block), 137.0);
+        // At 2^2 per operand the product grows by 2^4.
+        let scaled: Vec<MxElem> = (0u8..16)
+            .map(|bits| MxElem::new(MxFormat::Fp4E2M1, bits, 0x81))
+            .collect();
+        assert_eq!(dot::<Mx>(&scaled, &scaled), 137.0 * 16.0);
+    }
+
+    #[test]
+    fn mx_gemm_mixes_formats_and_accumulates_in_f32() {
+        // A = [[6.0 (fp4 0x7), 1.0 (fp8 0x3c)]], B = [[1.5 (fp4 0x3)], [1.0]].
+        let a = [
+            MxElem::new(MxFormat::Fp4E2M1, 0x07, 0x7f),
+            MxElem::new(MxFormat::Fp8E5M2, 0x3c, 0x7f),
+        ];
+        let b = [
+            MxElem::new(MxFormat::Fp4E2M1, 0x03, 0x7f),
+            MxElem::new(MxFormat::Fp8E5M2, 0x3c, 0x7f),
+        ];
+        let c = gemm::<Mx>(&a, &b, 1, 2, 1);
+        assert_eq!(c, vec![10.0]);
     }
 }

@@ -11,9 +11,10 @@ pub struct MxStats {
     pub pipe_regs: usize,
     /// MX operand format, e.g. `fp8-e5m2`.
     pub format: String,
-    /// Elements sharing one `E8M0` scale.
+    /// Elements sharing one `E8M0` scale; zero when the format has none.
     pub block_size: usize,
-    /// Whether the FP32 result is re-quantized on the way out.
+    /// Whether the result is written in the operand format instead of the
+    /// accumulator's.
     pub quantize: bool,
     pub row_tiles: usize,
     pub col_tiles: usize,

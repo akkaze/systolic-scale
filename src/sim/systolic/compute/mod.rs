@@ -8,7 +8,9 @@
 mod arithmetic;
 mod pe;
 
-pub use arithmetic::{Arithmetic, Fp16, Fp16xInt4, Fp32, Fp64, Int8xInt4, F16, I32, I4};
+pub use arithmetic::{
+    Arithmetic, Fp16, Fp16xInt4, Fp32, Fp64, Int8xInt4, Mx, MxElem, F16, I32, I4,
+};
 pub use pe::{dot, gemm, Pe};
 
 use crate::config::{ArrayConfig, Skeleton};

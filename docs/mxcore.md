@@ -23,8 +23,12 @@ $$
 | `npe` | 并行点积单元数，等于输出 tile 列宽 |
 | `reuse` | A 行复用因子，等于输出缓冲槽位数 |
 | `pipe_regs` | 弹性流水线输入级数，构成每个 tile 的填充代价 |
-| `src` / `block_size` | 元素格式与共享指数块大小，一起决定流宽度 |
-| `quantize` | 出口是否把 FP32 结果量化回 MX 格式 |
+
+元素格式与 block 大小不在这里：它们是 datapath 与 memory 的参数
+（`--mx-format` / `--block-size` / `--no-quantize`），三族共用。MX 核只是按
+`MemoryConfig::widths()` 给出的线宽决定一拍搬几个元素——这正是「格式与架构正交」：
+同一份 fp4 数据，mxcore、脉动阵列与广播外积算出来的都是 4 bit + 每 block 一个缩放
+字节。
 
 ## 组织方式：每拍做什么、做多少拍
 
@@ -72,3 +76,7 @@ $K\times N_{PE}$ 的 B、各自的 `E8M0` 缩放字节（每 32 元素 1 字节�
 `npe` 与 block 大小必须互相整除（量化器按整块处理），TCDM 宽度与数据通路通道
 宽必须是 8 的倍数。不整除的形状按上取整收取整 tile 的代价，浪费体现在
 `mapping efficiency` 里。
+
+block 大小来自 memory 配置，因此这三条约束里前两条由 `SimConfig::validate` 在
+分派到 mxcore 时检查：把 `--block-size` 改小（例如 `16`）可以让 `vector-size 16`
+的模板通过校验，代价是缩放字节翻倍。

@@ -46,7 +46,10 @@ pub(crate) fn simulate(cfg: &SimConfig, mx: &MxConfig, gemm: Gemm) -> Result<Sta
     )?;
 
     let tiles = mx.row_tiles(gemm.m) * mx.col_tiles(gemm.n);
-    let per_tile_beats = mx.iterations_per_tile(gemm.k) as u64;
+    // The operand format and its block size are datapath / memory knobs, so the
+    // tile loop reads its wire widths from there just like any other family.
+    let widths = cfg.memory.widths();
+    let per_tile_beats = mx.iterations_per_tile(gemm.k, widths.act) as u64;
     let beats = tiles as u64 * per_tile_beats;
 
     let mut stats = Stats::new(
@@ -57,8 +60,10 @@ pub(crate) fn simulate(cfg: &SimConfig, mx: &MxConfig, gemm: Gemm) -> Result<Sta
         mx.npe,
         "mxcore".to_string(),
     );
-    stats.implementation = cfg.implementation.label();
-    stats.peak_macs_per_cycle = mx.peak_macs_per_cycle();
+    stats.implementation = cfg.implementation.label(&cfg.memory);
+    stats.element_format = cfg.memory.datapath.name();
+    stats.scale_bytes = cfg.memory.scale_bytes(gemm.m, gemm.n, gemm.k);
+    stats.peak_macs_per_cycle = mx.peak_macs_per_cycle(widths.act);
     stats.folds = mx.inner_tiles(gemm.k) as u64;
     stats.macs = gemm.macs();
     stats.ops = gemm.ops();
@@ -66,18 +71,18 @@ pub(crate) fn simulate(cfg: &SimConfig, mx: &MxConfig, gemm: Gemm) -> Result<Sta
     stats.sram_bank_width_b = cfg.memory.sram.bank_width_b;
     stats.layout = cfg.memory.layout;
     stats.ports = cfg.memory.ports();
-    stats.compute_cycles = mx.compute_cycles(gemm.m, gemm.n, gemm.k);
+    stats.compute_cycles = mx.compute_cycles(gemm.m, gemm.n, gemm.k, widths.act);
 
     // A beat retires `peak` MACs (already including the packed-format factor),
     // so the padded MAC count is just beats times peak.
-    let padded_macs = beats * mx.peak_macs_per_cycle() as u64;
+    let padded_macs = beats * mx.peak_macs_per_cycle(widths.act) as u64;
     stats.mapping_efficiency = if padded_macs == 0 {
         0.0
     } else {
         stats.macs as f64 / padded_macs as f64
     };
     let active_cycles = stats.compute_cycles + 1;
-    let peak = mx.peak_macs_per_cycle() as f64;
+    let peak = mx.peak_macs_per_cycle(widths.act) as f64;
     stats.compute_utilization = if active_cycles == 0 || peak == 0.0 {
         0.0
     } else {
@@ -87,8 +92,8 @@ pub(crate) fn simulate(cfg: &SimConfig, mx: &MxConfig, gemm: Gemm) -> Result<Sta
     // Per-tile streaming through the scratchpad. The array stalls when one
     // tile's stream takes longer than the tile's compute, which is the only
     // bandwidth limit the tile loop does not already hide.
-    let operand_bytes = mx.tile_operand_bytes(gemm.k);
-    let result_bytes = mx.tile_result_bytes();
+    let operand_bytes = mx.tile_operand_bytes(gemm.k, widths.act, widths.weight);
+    let result_bytes = mx.tile_result_bytes(widths.result);
     let stream_per_tile = mx.stream_cycles(operand_bytes + result_bytes);
     let compute_per_tile = per_tile_beats + mx.pipe_regs.max(1) as u64;
     let stream_stall = tiles as u64 * stream_per_tile.saturating_sub(compute_per_tile);
@@ -119,9 +124,13 @@ pub(crate) fn simulate(cfg: &SimConfig, mx: &MxConfig, gemm: Gemm) -> Result<Sta
         npe: mx.npe,
         reuse: mx.reuse,
         pipe_regs: mx.pipe_regs,
-        format: mx.src.to_string(),
-        block_size: mx.block_size,
-        quantize: mx.quantize,
+        format: cfg.memory.datapath.act().name().to_string(),
+        block_size: if widths.act.scaled() {
+            cfg.memory.block_size
+        } else {
+            0
+        },
+        quantize: widths.result.scaled(),
         row_tiles: mx.row_tiles(gemm.m),
         col_tiles: mx.col_tiles(gemm.n),
         iterations: beats,

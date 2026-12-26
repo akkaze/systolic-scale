@@ -4,7 +4,7 @@ use std::process::ExitCode;
 
 use serde::Serialize;
 
-use crate::config::{Implementation, SimConfig, MX_PRESETS, OUTER_PRESETS, PRESETS};
+use crate::config::{ElemWidth, Implementation, SimConfig, MX_PRESETS, OUTER_PRESETS, PRESETS};
 use crate::sim::Error;
 use crate::stats::Stats;
 use crate::workload::BatchedGemm;
@@ -98,7 +98,7 @@ pub(crate) fn report_topology(
     let reads: u64 = results.iter().map(|(_, s)| s.dram_read_bytes).sum();
     let writes: u64 = results.iter().map(|(_, s)| s.dram_write_bytes).sum();
 
-    let peak = cfg.implementation.peak_macs_per_cycle() as f64;
+    let peak = cfg.implementation.peak_macs_per_cycle(&cfg.memory) as f64;
     let totals = Totals {
         layers: results.len(),
         macs,
@@ -256,7 +256,7 @@ pub(crate) fn report_batch(
     let cycles_min = results.iter().map(|s| s.total_cycles).min().unwrap_or(0);
     let cycles_max = results.iter().map(|s| s.total_cycles).max().unwrap_or(0);
 
-    let peak = cfg.implementation.peak_macs_per_cycle() as f64;
+    let peak = cfg.implementation.peak_macs_per_cycle(&cfg.memory) as f64;
     let totals = Totals {
         layers: results.len(),
         macs,
@@ -294,7 +294,7 @@ pub(crate) fn report_batch(
             .first()
             .map(|s| s.dataflow.clone())
             .unwrap_or_default(),
-        implementation: cfg.implementation.label(),
+        implementation: cfg.implementation.label(&cfg.memory),
         cycles_min,
         cycles_max,
         totals,
@@ -396,14 +396,15 @@ pub(crate) fn print_presets() {
         "NAME", "FORMAT", "ARRAY", "BEATS/TILE", "REUSE"
     );
     for p in MX_PRESETS {
+        let elem = ElemWidth::of(p.src.elem_type(), p.block_size);
         println!(
             "{:<14} {:<7} {:>7} {:>9} {:>8}  {}",
             p.name,
-            p.mx.src.to_string(),
+            p.src.to_string(),
             format!("{}x{}", p.mx.vector_size, p.mx.npe),
             // One 1000-MAC tile of K = 4 blocks, i.e. what a 1K-MAC config
             // issues per output tile in the reference runs.
-            p.mx.iterations_per_tile(p.mx.vector_size * 4),
+            p.mx.iterations_per_tile(p.mx.vector_size * 4, elem),
             p.mx.reuse,
             p.description
         );
