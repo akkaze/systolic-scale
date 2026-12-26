@@ -1,0 +1,1604 @@
+
+<!doctype html>
+<html lang="zh" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="脉动阵列、广播外积与 MX tensor core 三族矩阵乘法加速器的周期级模拟器 · Ramulator DRAM 后端">
+      
+      
+      
+        <link rel="canonical" href="https://akkaze.github.io/tensorcore-sim/memory-parallelism/">
+      
+      
+        <link rel="prev" href="../onchip-parallelism/">
+      
+      
+        <link rel="next" href="../results/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
+    
+    
+      
+        <title>多通道并行与张量布局（片外） - TensorCore · 矩阵乘法加速器模拟器</title>
+      
+    
+    
+      <link rel="stylesheet" href="../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../stylesheets/extra.css">
+    
+      <link rel="stylesheet" href="../assets/stylesheets/mkdocs_d2_plugin.css">
+    
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="teal" data-md-color-accent="amber">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#_1" class="md-skip">
+          跳转至
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="页眉">
+    <a href=".." title="TensorCore · 矩阵乘法加速器模拟器" class="md-header__button md-logo" aria-label="TensorCore · 矩阵乘法加速器模拟器" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            TensorCore · 矩阵乘法加速器模拟器
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              多通道并行与张量布局（片外）
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="default" data-md-color-primary="teal" data-md-color-accent="amber"  aria-label="切换为深色"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="切换为深色" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m17.75 4.09-2.53 1.94.91 3.06-2.63-1.81-2.63 1.81.91-3.06-2.53-1.94L12.44 4l1.06-3 1.06 3zm3.5 6.91-1.64 1.25.59 1.98-1.7-1.17-1.7 1.17.59-1.98L15.75 11l2.06-.05L18.5 9l.69 1.95zm-2.28 4.95c.83-.08 1.72 1.1 1.19 1.85-.32.45-.66.87-1.08 1.27C15.17 23 8.84 23 4.94 19.07c-3.91-3.9-3.91-10.24 0-14.14.4-.4.82-.76 1.27-1.08.75-.53 1.93.36 1.85 1.19-.27 2.86.69 5.83 2.89 8.02a9.96 9.96 0 0 0 8.02 2.89m-1.64 2.02a12.08 12.08 0 0 1-7.8-3.47c-2.17-2.19-3.33-5-3.49-7.82-2.81 3.14-2.7 7.96.31 10.98 3.02 3.01 7.84 3.12 10.98.31"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="slate" data-md-color-primary="teal" data-md-color-accent="amber"  aria-label="切换为浅色"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="切换为浅色" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 7a5 5 0 0 1 5 5 5 5 0 0 1-5 5 5 5 0 0 1-5-5 5 5 0 0 1 5-5m0 2a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3m0-7 2.39 3.42C13.65 5.15 12.84 5 12 5s-1.65.15-2.39.42zM3.34 7l4.16-.35A7.2 7.2 0 0 0 5.94 8.5c-.44.74-.69 1.5-.83 2.29zm.02 10 1.76-3.77a7.131 7.131 0 0 0 2.38 4.14zM20.65 7l-1.77 3.79a7.02 7.02 0 0 0-2.38-4.15zm-.01 10-4.14.36c.59-.51 1.12-1.14 1.54-1.86.42-.73.69-1.5.83-2.29zM12 22l-2.41-3.44c.74.27 1.55.44 2.41.44.82 0 1.63-.17 2.37-.44z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="搜索" placeholder="搜索" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="查找">
+        
+        <button type="reset" class="md-search__icon md-icon" title="清空当前内容" aria-label="清空当前内容" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            正在初始化搜索引擎
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/akkaze/tensorcore-sim" title="前往仓库" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    akkaze/tensorcore-sim
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="导航栏" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href=".." title="TensorCore · 矩阵乘法加速器模拟器" class="md-nav__button md-logo" aria-label="TensorCore · 矩阵乘法加速器模拟器" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    TensorCore · 矩阵乘法加速器模拟器
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/akkaze/tensorcore-sim" title="前往仓库" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    akkaze/tensorcore-sim
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href=".." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    总览
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    使用
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    使用
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../cli/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    命令行
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Rust API
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    三种架构
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    三种架构
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../implementations/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    总览与对比
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../systolic/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    脉动阵列
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../mxcore/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    MX tensor core
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../outer/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    广播外积
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    数据流与并行
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    数据流与并行
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../dataflows/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    数据流与架构模板
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../datapath/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    数据通路与混合精度
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../onchip-parallelism/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    片上并行与张量布局
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    多通道并行与张量布局（片外）
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    多通道并行与张量布局（片外）
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="目录">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      目录
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#1" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1 怎么用：旋钮与报告指标
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#2" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2 模型：元素 → 地址 → 通道
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#3" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3 张量布局：三种分块地址生成
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#4" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4 布局的实现
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#5" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5 通道数的收益：带宽账与饱和点
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#6-k-dram-row" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6 交错粒度：\(K\) 必须小于一个 DRAM row
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#7" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        7 实测汇总
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#8" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        8 复现
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#9" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        9 局限
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    结果与实现
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    结果与实现
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../results/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    结果
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../design/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    设计
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="目录">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      目录
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#1" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1 怎么用：旋钮与报告指标
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#2" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2 模型：元素 → 地址 → 通道
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#3" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3 张量布局：三种分块地址生成
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#4" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4 布局的实现
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#5" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5 通道数的收益：带宽账与饱和点
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#6-k-dram-row" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6 交错粒度：\(K\) 必须小于一个 DRAM row
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#7" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        7 实测汇总
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#8" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        8 复现
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#9" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        9 局限
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+  
+
+
+<h1 id="_1">多通道并行与张量布局</h1>
+<blockquote>
+<p>本页只讲<strong>片外</strong>：DRAM 通道数、交错粒度与张量在 DRAM 里的落位。片上的 bank、
+集群与布局见<a href="../onchip-parallelism/">片上并行与张量布局</a>。</p>
+</blockquote>
+<p>这一页讲片外这一侧的两个旋钮：<strong>DRAM 控制器数量（通道数）</strong> 与 <strong>地址生成器（张量布局）</strong>。
+前面是旋钮、命令和该看哪几个指标，带宽账、交错粒度与实测分析集中在页尾。</p>
+<h2 id="1">1 怎么用：旋钮与报告指标</h2>
+<table>
+<thead>
+<tr>
+<th>旋钮</th>
+<th>取值</th>
+<th>打开后模型会多算什么</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>--dram-channels</code></td>
+<td>正整数，必须是 2 的幂；<code>0</code>（默认）沿用 YAML 里的 <code>controllers</code> 列表</td>
+<td>复制 <code>controllers</code> 列表，即 <span class="arithmatex">\(N_{ch}\)</span> 个通道；它决定 <code>ch = ⌊a/K⌋ mod N_ch</code> 里的模数，聚合带宽变成 <span class="arithmatex">\(B_{agg}=N_{ch}B_{ch}\)</span></td>
+</tr>
+<tr>
+<td><code>--dram-interleave-bits</code></td>
+<td>整数（YAML 里是 <code>channel_mapper.interleave_bits</code>，默认 0）</td>
+<td>交错粒度 <span class="arithmatex">\(i\)</span>：每通道连续块 <span class="arithmatex">\(K=B_{tx}2^{i}\)</span> 字节，同一通道的访问步长随之变成 <span class="arithmatex">\(K N_{ch}\)</span></td>
+</tr>
+<tr>
+<td><code>--layout</code></td>
+<td><code>contiguous</code>（别名 <code>seq</code> / <code>serial</code> / <code>row-major</code>）、<code>channel[:tau]</code>、<code>token[:tau]</code>、<code>skewed[:tau]</code>，默认 <code>contiguous</code></td>
+<td>换地址生成器 <span class="arithmatex">\(a(r,c)\)</span>，也就是决定同一拍的元素落在哪些 SRAM 行和哪些 DRAM 通道上；非 <code>contiguous</code> 另计一次入口重排</td>
+</tr>
+</tbody>
+</table>
+<p>裸写分块名（<code>--layout channel</code>）时 <span class="arithmatex">\(\tau\)</span> 逐操作数派生 <span class="arithmatex">\(\tau_x=W_b/b_x\)</span>（<span class="arithmatex">\(W_b\)</span> 为 <code>--sram-bank-width</code>），
+保证 tile 填满一个 bank 字；写 <code>channel:8</code> 这样显式固定用于对照实验，<code>:0</code> 会被 CLI 直接拒绝。
+<code>--dram-channels</code> / <code>--dram-interleave-bits</code> 与 <code>--layout</code> 是两件事：前者决定 <code>ch = ⌊a/K⌋ mod N_ch</code>
+里的 <span class="arithmatex">\(K\)</span> 与 <span class="arithmatex">\(N_{ch}\)</span>，后者决定 <span class="arithmatex">\(a\)</span>。</p>
+<p>一条可以直接复制的命令：</p>
+<div class="highlight"><pre><span></span><code>tensorcore<span class="w"> </span>gemm<span class="w"> </span>--m<span class="w"> </span><span class="m">128</span><span class="w"> </span>--n<span class="w"> </span><span class="m">2048</span><span class="w"> </span>--k<span class="w"> </span><span class="m">2048</span><span class="w"> </span>--height<span class="w"> </span><span class="m">32</span><span class="w"> </span>--width<span class="w"> </span><span class="m">32</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--dram-channels<span class="w"> </span><span class="m">16</span><span class="w"> </span>--sram-banks<span class="w"> </span><span class="m">8</span><span class="w"> </span>--sram-bank-width<span class="w"> </span><span class="m">16</span><span class="w"> </span>--layout<span class="w"> </span>skewed
+</code></pre></div>
+<p>报告里只盯四个数：</p>
+<table>
+<thead>
+<tr>
+<th>指标</th>
+<th>它验证什么</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>stall_cycles</code></td>
+<td>访存反压。加通道、缩小交错粒度后它应当显著下降；所有共享同一条片外带宽的集群也都会体现在这一列</td>
+</tr>
+<tr>
+<td><code>channel read spread</code></td>
+<td>各通道读字节数的最小..最大值（<code>… .. … B over N channels</code>）。<strong>总量均匀 ≠ 时间并行</strong>：即使显示每个通道读得一样多，也可能因为同一拍全压在一个通道上而变慢</td>
+</tr>
+<tr>
+<td><code>layout_conversion_bytes</code> / <code>layout_conversion_cycles</code></td>
+<td>布局的入口重排有没有被计费：应等于 <span class="arithmatex">\(2\times\)</span> 各操作数字节数，<code>contiguous</code> 时为 0</td>
+</tr>
+<tr>
+<td><code>sram_bank_conflict_cycles</code></td>
+<td>布局是否真的改变了逐拍访问：换 <code>--layout</code> 时它应当随访问模式变化（报告里打印为 <code>SRAM bank cycles</code> 那一行的 conflicted cycles）</td>
+</tr>
+</tbody>
+</table>
+<p>判断依据始终是冲突周期和总周期，而不是单看 spread。</p>
+<h2 id="2">2 模型：元素 → 地址 → 通道</h2>
+<p>两个环节决定了元素落在哪个通道：</p>
+<div class="d2"><div class="d2-light"><svg style="max-width:319px;" data-d2-version="v0.12.0" preserveAspectRatio="xMinYMin meet" viewBox="0 0 319 662" role="img" aria-label="Diagram"><svg class="d2-b70267cd576b4babb35f88f1e567a21a d2-svg" width="319" height="662" viewBox="-21 -21 319 662"><rect x="-21" y="-21" width="319" height="662" fill="#FFFFFF" class=" fill-N7" stroke-width="0" /><style>.d2-b70267cd576b4babb35f88f1e567a21a .text-bold{font-family:d2-b70267cd576b4babb35f88f1e567a21a-font-bold}@font-face{font-family:d2-b70267cd576b4babb35f88f1e567a21a-font-bold;src:url(data:font/woff2;base64,d09GMgABAAAAAAi4AAoAAAAADTQAAAhrAAILhQAAAAAAAAAAAAAAAAAAAAAAAAAABmAAgSwKk0CPDQtOAAE2AiQDgRgEIAU2ByADAAUAgKqqquqfVc08IsPUIzMyMyIzIiqi0sPD1wiPqPDIWCoiPRYP94iMjHAPj83cY/PIiMzKyEiPjMyq9KgKr8quKnfIqKoE9+jaPLIzsrsqqzKrKisjK7MqISsqK3KJ2roKIqMyq6ory90jE7oDChq6YOnq7orI7iwogALoMAtPvPumnfJYk657fAwOh8FgJ1N+DAaDweEEcITTQ3WcZoQmdqwd4GgOvQoZQIO0A0BjLCOkF4VED1AWz3E8RynfB/orAA5u6TZbaxxQQCFJ9GcpDuBukbUKkFcgqMgynQCg6OAnCTgQAHLweBWACgrw4KGAHrm4D+WoQA1scGA7dmEPHsTD8OF9RaEkzaHqkBe/EU3Yjn7sxl4csDBD+rt0V7orLUnfSv+QPpJmpPelq9Ip6Q3pNemk9Kq089slcMAbnGqg9G0ACgAaBbiP3sWgq1Jle6AReCg17vGTA5GkCvdcjJM3SaqtKROj3f9yPi6O49YlrEqMS06Spwsp7J7kxLT4AvmalCRlSpI8ma3Xpaak86tX83IZL5fzTLaG38GcTqHdxVybBWOHy7mLa2cyFopG4Y8U4bMo/JGI0MVCX5HA54JAWYgEvhQEJmOUdbOOTqGrHUzG+EQwGesU2ckYIYwXupzCiSjQH4zFSGBhgYWiUfgjEWdogQRiQjACf1QMxkhgwXX8AyF47X7nFRzGQAWlcDriCl3JJZEb8E/1B2M5gkKQMbS/BUIkppFBLIWgCVPv9Z+xZX375dlSstAVrTgTOUKKBRaa1ztZ4T7czlzEyrl/VhT+l5LlJ6Is5BBnIl0s8IkQvCEGYzdJwEVOvU0C72rJmRgZyaKYQTjyMhc4QlDzOvyXGAtR41BX6EMS+EAIXoV/tjP0FQlcFITgxQ2n4Z9nIlYPVOACbwvBGR0libaM8f4pFjq6UZyYZhzLYkppeR/qxQFXU9tiJorajnqe0VEpV7cNaUymmCgbG2K1FoKf54joDi1sMHQwjons3QUWeiOl/Q+nhOCNAmJol7suzbPQWyRw5rLm1JefkAAhtPTtZz4XgvDPF7/xxcfwb5hdRCAuFwODAP8sC725UXz9U2GYzzHqP8dCV3I5RgWncDbCup1MPHYujf3pnXtcrF0UnH98O12YPJvaLpJEiLHtwnOJkQj8UVF0LmiAOV0fBl5EPMh8LiIQRs6S/wPd3WJ7O+MYlQU/IIEPWWgW/qti8CYJfMNCX8P/l26SiOaJdRNdXa9rbLp+Xtev+4XX9/42+dOj/b0zvZdsB7zuS7CPf2sdyqiqrco1tD7BZ9Q0mC2Wtod0W3ufri1JyNZsKqo73fZoR+50RRvs42HGfyyc/JT78ZkTx9c17nwH9vFwEv0d7ONHpyxVz/GbE58s/358/OiUter3fK38YPkPEFnHWEvDpGeoYWKsqaNjrKnhiMfTMDnW4nrCYvfu2GEftljswzt22L2YZVaHs6rpkOvF1Uka/aZfi4r6/u3JLt++a/hAhu9F/l91yviH0uqULnvC5czU72FlWTWKr/hp72z4LNc4b8lQmlwV+Q/axC2+3krXqKa41va00zB+3fg4UlntPlP1SGvbVu/DJmt+XeZFa69BUVzZaK6utBWkRvLLtjvEdNxhPfuCj7aUj/RWFOkPPiNrnArP+p7nj9UqyWjqztTrWeeSs4trtm7Lt+JetvWhCrO3taXGO1S5ZWtPZb7Hur4oVX+kttBY3FzQ0enOPFb2rv4Bg7IXd26Wu9NGDaY6LW94c9M9d57kX9BZck1lTW5tsYG9N+TwBJLLNm9zZZdm/vPeDevX6pt7+sotmy3NB/O2Xcvco9cOZmbu1un36PYW/i9t43715jR64c20jBswz4bPxnXMNOQUttR73EXhrJI5RYbvEQfmmK28qzE7rN9IEmR9zWv3TtfBvOx7hf+51mAsrs7Rkm0FxuYGj7sonFUyp1BLjnBWyZxCveSAedl3nP+/zVDYUu9xF4WzSuYUGb5HHEhhVftMlpHWNot3n6mqathk8ba1WkaGTZWP5OXZqs15jXn5hkZztcGG6vdP+57n5+uV2q7dh73iltHeyhLF5Um+6YWmbE1xre1pZ+5L142Pw7zsS3DyJxoLNCnTExuf+POhpIxrRgVuMuOAutfcnfrTpqzY+rWf3Tz219d8+tpBUSxzan4wu8LF6WXa1MPu3z45nG/Z3QOJ9TTtcc5bhxtlSYceGxv1js7lqDLlT4U3eNRDiLKWeo+7KJxVfEuR0dlTH172CVbuu225WH2UPPuf47mOia4JfiR9JMsx+dzK5PLx+1qmh6b5sfKnNC1goba/teH6hcoB6+LYmHWxcqBbXdJnjA15jLGSfoQudKtL+40xz5AxVtrXra4csC6OjVkXIX9FHh7ok4cH8LV75vzg+Zm9M+cHz8+g5dA6/YvY8Hj+GZiXw8soU9/Ozr6tVt/Ozr6NI0yj0upUGo1Kp1UhK2XwxiCoBkoA8chGEKBaqABiRRxUAI2HCsAy1UCNEcRBjXFQ9PkBoBTAIv0GFdJdLJE7qMB3WCIvQ4mT5GfyXxAAlD312A9LX2xfY/plFeF+/Anjccv96lgMf3HgvpKV0pVPVw1zd3DNgNIK4mWjwd1aWQJWTa6UrpSuGs7i1X+Thl5AM64B1A07HYCdxsFOj8FOzyKfrkEOrYCZfAMVrYCWxkFFN0BJt8BMklFK7oWZ64SZmmCmuTj2m8mzMJMrSCFPYi29HyZKsZoYUPFkz13ISQfqSQcKSBsSaRKUBpcY0EqSYQakc1jEfGJba/A85NiJ+AxPLvPgFFLXXTYwl09AHFQA2rAfD+MAdmIX2tCPffCiGQewH3mowX7sxQPoRQlA+hKFMZoAAAAAAAADAAAA)}.shape{shape-rendering:geometricPrecision;stroke-linejoin:round}.connection{stroke-linecap:round;stroke-linejoin:round}.d2-b70267cd576b4babb35f88f1e567a21a .fill-N1{fill:#0A0F25}.d2-b70267cd576b4babb35f88f1e567a21a .fill-N7{fill:#FFFFFF}.d2-b70267cd576b4babb35f88f1e567a21a .fill-B1{fill:#000536}.d2-b70267cd576b4babb35f88f1e567a21a .fill-B6{fill:#E5F3FF}.d2-b70267cd576b4babb35f88f1e567a21a .stroke-B1{stroke:#000536}.d2-b70267cd576b4babb35f88f1e567a21a .stroke-B2{stroke:#0F66B7}.appendix text.text{fill:#0A0F25}</style><g class="ZWxlbQ=="><g class="shape"><rect x="0" y="0" width="277" height="60" rx="6" stroke="#000536" fill="#E5F3FF" class=" stroke-B1 fill-B6" style="stroke-width:1.5;" /></g><text x="138.5" y="27.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px"><tspan x="138.5" dy="0">元素 id e</tspan><tspan x="138.5" dy="18.5">（Operands::gemm 稠密编号）</tspan></text></g><g class="bGluZQ=="><g class="shape"><rect x="50" y="136" width="176" height="60" rx="6" stroke="#000536" fill="#E5F3FF" class=" stroke-B1 fill-B6" style="stroke-width:1.5;" /></g><text x="138" y="163.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px"><tspan x="138" dy="0">行号</tspan><tspan x="138" dy="18.5">L(e) = ⌊e·b_e / B_tx⌋</tspan></text></g><g class="YnVyc3Q="><g class="shape"><rect x="15" y="272" width="245" height="76" rx="6" stroke="#000536" fill="#E5F3FF" class=" stroke-B1 fill-B6" style="stroke-width:1.5;" /></g><text x="137.5" y="299.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px"><tspan x="137.5" dy="0">一次 burst</tspan><tspan x="137.5" dy="17.666667">连续 L 条</tspan><tspan x="137.5" dy="17.666667">（engine::alloc 顺序分配）</tspan></text></g><g class="Y2g="><g class="shape"><rect x="44" y="424" width="188" height="60" rx="6" stroke="#000536" fill="#E5F3FF" class=" stroke-B1 fill-B6" style="stroke-width:1.5;" /></g><text x="138" y="451.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px"><tspan x="138" dy="0">通道</tspan><tspan x="138" dy="18.5">ch = ⌊a / K⌋ mod N_ch</tspan></text></g><g class="ZHJhbQ=="><g class="shape"><rect x="7" y="560" width="262" height="60" rx="6" stroke="#000536" fill="#E5F3FF" class=" stroke-B1 fill-B6" style="stroke-width:1.5;" /></g><text x="138" y="587.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px"><tspan x="138" dy="0">通道内地址</tspan><tspan x="138" dy="18.5">a′ = ⌊a /(K·N_ch)⌋·K + (a mod K)</tspan></text></g><g class="KGVsZW0gLSZndDsgbGluZSlbMF0="><marker id="mk-4172525392-1bs1sx6_" markerWidth="10" markerHeight="12" refX="7.75" refY="6" viewBox="0 0 10 12" orient="auto" markerUnits="userSpaceOnUse"><polygon points="0,0 10,6 0,12" fill="#000536" class="connection fill-B1" stroke-width="1.5" /></marker><path d="M 138 61.5 L 138 133" stroke="#000536" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-4172525392-1bs1sx6_)" mask="url(#d2-b70267cd576b4babb35f88f1e567a21a)" /></g><g class="KGxpbmUgLSZndDsgYnVyc3QpWzBd"><path d="M 138 197.5 L 138 269" stroke="#000536" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-4172525392-1bs1sx6_)" mask="url(#d2-b70267cd576b4babb35f88f1e567a21a)" /></g><g class="KGJ1cnN0IC0mZ3Q7IGNoKVswXQ=="><path d="M 138 349.5 L 138 421" stroke="#000536" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-4172525392-1bs1sx6_)" mask="url(#d2-b70267cd576b4babb35f88f1e567a21a)" /></g><g class="KGNoIC0mZ3Q7IGRyYW0pWzBd"><path d="M 138 485.5 L 138 557" stroke="#000536" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-4172525392-1bs1sx6_)" mask="url(#d2-b70267cd576b4babb35f88f1e567a21a)" /></g><mask id="d2-b70267cd576b4babb35f88f1e567a21a" maskUnits="userSpaceOnUse" x="-21" y="-21" width="319" height="662"><rect x="-21" y="-21" width="319" height="662" fill="white" /></mask></svg></svg></div><div class="d2-dark"><svg style="max-width:319px;" data-d2-version="v0.12.0" preserveAspectRatio="xMinYMin meet" viewBox="0 0 319 662" role="img" aria-label="Diagram"><svg class="d2-5736a31aef844830b94c8690e93d4187 d2-svg" width="319" height="662" viewBox="-21 -21 319 662"><rect x="-21" y="-21" width="319" height="662" fill="#1E1E2E" class=" fill-N7" stroke-width="0" /><style>.d2-5736a31aef844830b94c8690e93d4187 .text-bold{font-family:d2-5736a31aef844830b94c8690e93d4187-font-bold}@font-face{font-family:d2-5736a31aef844830b94c8690e93d4187-font-bold;src:url(data:font/woff2;base64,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)}.shape{shape-rendering:geometricPrecision;stroke-linejoin:round}.connection{stroke-linecap:round;stroke-linejoin:round}.d2-5736a31aef844830b94c8690e93d4187 .fill-N1{fill:#CDD6F4}.d2-5736a31aef844830b94c8690e93d4187 .fill-N7{fill:#1E1E2E}.d2-5736a31aef844830b94c8690e93d4187 .fill-B1{fill:#CBA6f7}.d2-5736a31aef844830b94c8690e93d4187 .fill-B6{fill:#313244}.d2-5736a31aef844830b94c8690e93d4187 .stroke-B1{stroke:#CBA6f7}.d2-5736a31aef844830b94c8690e93d4187 .stroke-B2{stroke:#CBA6f7}.appendix text.text{fill:#CDD6F4}</style><g class="ZWxlbQ=="><g class="shape"><rect x="0" y="0" width="277" height="60" rx="6" stroke="#CBA6f7" fill="#313244" class=" stroke-B1 fill-B6" style="stroke-width:1.5;" /></g><text x="138.5" y="27.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px"><tspan x="138.5" dy="0">元素 id e</tspan><tspan x="138.5" dy="18.5">（Operands::gemm 稠密编号）</tspan></text></g><g class="bGluZQ=="><g class="shape"><rect x="50" y="136" width="176" height="60" rx="6" stroke="#CBA6f7" fill="#313244" class=" stroke-B1 fill-B6" style="stroke-width:1.5;" /></g><text x="138" y="163.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px"><tspan x="138" dy="0">行号</tspan><tspan x="138" dy="18.5">L(e) = ⌊e·b_e / B_tx⌋</tspan></text></g><g class="YnVyc3Q="><g class="shape"><rect x="15" y="272" width="245" height="76" rx="6" stroke="#CBA6f7" fill="#313244" class=" stroke-B1 fill-B6" style="stroke-width:1.5;" /></g><text x="137.5" y="299.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px"><tspan x="137.5" dy="0">一次 burst</tspan><tspan x="137.5" dy="17.666667">连续 L 条</tspan><tspan x="137.5" dy="17.666667">（engine::alloc 顺序分配）</tspan></text></g><g class="Y2g="><g class="shape"><rect x="44" y="424" width="188" height="60" rx="6" stroke="#CBA6f7" fill="#313244" class=" stroke-B1 fill-B6" style="stroke-width:1.5;" /></g><text x="138" y="451.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px"><tspan x="138" dy="0">通道</tspan><tspan x="138" dy="18.5">ch = ⌊a / K⌋ mod N_ch</tspan></text></g><g class="ZHJhbQ=="><g class="shape"><rect x="7" y="560" width="262" height="60" rx="6" stroke="#CBA6f7" fill="#313244" class=" stroke-B1 fill-B6" style="stroke-width:1.5;" /></g><text x="138" y="587.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px"><tspan x="138" dy="0">通道内地址</tspan><tspan x="138" dy="18.5">a′ = ⌊a /(K·N_ch)⌋·K + (a mod K)</tspan></text></g><g class="KGVsZW0gLSZndDsgbGluZSlbMF0="><marker id="mk-2094659123-1bs1sx6_" markerWidth="10" markerHeight="12" refX="7.75" refY="6" viewBox="0 0 10 12" orient="auto" markerUnits="userSpaceOnUse"><polygon points="0,0 10,6 0,12" fill="#CBA6f7" class="connection fill-B1" stroke-width="1.5" /></marker><path d="M 138 61.5 L 138 133" stroke="#CBA6f7" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-2094659123-1bs1sx6_)" mask="url(#d2-5736a31aef844830b94c8690e93d4187)" /></g><g class="KGxpbmUgLSZndDsgYnVyc3QpWzBd"><path d="M 138 197.5 L 138 269" stroke="#CBA6f7" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-2094659123-1bs1sx6_)" mask="url(#d2-5736a31aef844830b94c8690e93d4187)" /></g><g class="KGJ1cnN0IC0mZ3Q7IGNoKVswXQ=="><path d="M 138 349.5 L 138 421" stroke="#CBA6f7" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-2094659123-1bs1sx6_)" mask="url(#d2-5736a31aef844830b94c8690e93d4187)" /></g><g class="KGNoIC0mZ3Q7IGRyYW0pWzBd"><path d="M 138 485.5 L 138 557" stroke="#CBA6f7" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-2094659123-1bs1sx6_)" mask="url(#d2-5736a31aef844830b94c8690e93d4187)" /></g><mask id="d2-5736a31aef844830b94c8690e93d4187" maskUnits="userSpaceOnUse" x="-21" y="-21" width="319" height="662"><rect x="-21" y="-21" width="319" height="662" fill="white" /></mask></svg></svg></div></div>
+<ul>
+<li><strong>元素 → 行</strong>：<code>Operands::gemm</code> 给每个操作数一个稠密 id，<code>touch()</code> 用
+  <span class="arithmatex">\(L(e)=\lfloor e\,b_e/B_{tx}\rfloor\)</span> 折算成行号，<span class="arithmatex">\(b_e\)</span> 是该操作数的元素位宽（由
+  datapath 决定），一条行就是一个 DRAM 事务。</li>
+<li><strong>行 → 物理地址</strong>：<code>engine</code> 用 bump allocator 顺序分配，每次 miss 拿到一段<strong>连续</strong>
+  的地址区间，长度正好是缺失行数 × <span class="arithmatex">\(B_{tx}\)</span>。</li>
+<li><strong>地址 → 通道</strong>：<code>CacheLineInterleave</code> 按 <span class="arithmatex">\(K\)</span> 字节切片做轮转，<span class="arithmatex">\(K=B_{tx}2^{i}\)</span>，
+  <span class="arithmatex">\(i\)</span> 就是 YAML 里的 <code>interleave_bits</code>；通道内地址把通道位从中间挖掉再拼回去。</li>
+</ul>
+<p>一次事务的字节数由 DRAM 标准决定：</p>
+<div class="arithmatex">\[
+B_{tx} = \frac{S_{pf}\, W_{ch}}{8} = \frac{8 \times 64}{8} = 64\ \text{B}
+\]</div>
+<p>DDR4 的预取长度 <span class="arithmatex">\(S_{pf}=8\)</span>、通道位宽 <span class="arithmatex">\(W_{ch}=64\)</span> bit，所以一个事务正好 64 B——和
+缓存行对齐，一个事务不会跨通道，这让「行」和「通道」的关系非常干净。</p>
+<p>把这条映射摊开来看：连续的 <span class="arithmatex">\(K\)</span> 字节整段留在同一个通道里，下一段 <span class="arithmatex">\(K\)</span> 字节换到下一个通道，
+走满 <span class="arithmatex">\(N_{ch}\)</span> 段后回到第一个通道。所以每个通道拿到的是「每 <span class="arithmatex">\(K N_{ch}\)</span> 字节出现一段 <span class="arithmatex">\(K\)</span> 字节」
+的规则图案，<span class="arithmatex">\(K\)</span> 既是块长也是轮转周期。</p>
+<div class="d2"><div class="d2-light"><svg style="max-width:1257px;" data-d2-version="v0.12.0" preserveAspectRatio="xMinYMin meet" viewBox="0 0 1257 595" role="img" aria-label="Diagram"><svg class="d2-ee2dfa8320da4c43aa76b4a8f4934c7e d2-svg" width="1257" height="595" viewBox="-21 -21 1257 595"><rect x="-21" y="-21" width="1257" height="595" fill="#FFFFFF" class=" fill-N7" stroke-width="0" /><style>.d2-ee2dfa8320da4c43aa76b4a8f4934c7e .text{font-family:d2-ee2dfa8320da4c43aa76b4a8f4934c7e-font-regular}@font-face{font-family:d2-ee2dfa8320da4c43aa76b4a8f4934c7e-font-regular;src:url(data:font/woff2;base64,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)}.d2-ee2dfa8320da4c43aa76b4a8f4934c7e .text-bold{font-family:d2-ee2dfa8320da4c43aa76b4a8f4934c7e-font-bold}@font-face{font-family:d2-ee2dfa8320da4c43aa76b4a8f4934c7e-font-bold;src:url(data:font/woff2;base64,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)}.shape{shape-rendering:geometricPrecision;stroke-linejoin:round}.connection{stroke-linecap:round;stroke-linejoin:round}.edge-label-wash{fill-opacity:0.86}.d2-ee2dfa8320da4c43aa76b4a8f4934c7e .fill-N1{fill:#0A0F25}.d2-ee2dfa8320da4c43aa76b4a8f4934c7e .fill-N2{fill:#676C7E}.d2-ee2dfa8320da4c43aa76b4a8f4934c7e .fill-N7{fill:#FFFFFF}.d2-ee2dfa8320da4c43aa76b4a8f4934c7e .fill-B1{fill:#000536}.d2-ee2dfa8320da4c43aa76b4a8f4934c7e .fill-B4{fill:#87BFF3}.d2-ee2dfa8320da4c43aa76b4a8f4934c7e .fill-B5{fill:#BCDDFB}.d2-ee2dfa8320da4c43aa76b4a8f4934c7e .stroke-B1{stroke:#000536}.d2-ee2dfa8320da4c43aa76b4a8f4934c7e .stroke-B2{stroke:#0F66B7}.appendix text.text{fill:#0A0F25}</style><g class="Z3JpZA=="><g class="shape"><rect x="146" y="0" width="922" height="248" rx="10" stroke="#000536" fill="#87BFF3" class=" stroke-B1 fill-B4" style="stroke-width:1;stroke-opacity:0.3;" /></g><text x="607" y="33" fill="#0A0F25" class="text fill-N1" style="text-anchor:middle;font-size:28px">连续地址按 K 切片（K = B_tx·2^i），块与通道按顺序轮转对应</text></g><g class="bm90ZQ=="><g class="shape"><rect x="298" y="348" width="618" height="44" rx="6" stroke="#000536" fill="transparent" class=" stroke-B1" style="stroke-width:1.5;" /></g><text x="607" y="375.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">ch = ⌊a/K⌋ mod N_ch：每过 K 字节换下一个通道（--dram-interleave-bits）</text></g><g class="c21hbGw="><g class="shape"><rect x="0" y="509" width="586" height="44" rx="6" stroke="#000536" fill="transparent" class=" stroke-B1" style="stroke-width:1.5;" /></g><text x="293" y="536.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">K 小（i=0，K = B_tx）：同通道连续块短，很快轮转到下一个通道</text></g><g class="Ymln"><g class="shape"><rect x="636" y="509" width="579" height="44" rx="6" stroke="#000536" fill="transparent" class=" stroke-B1" style="stroke-width:1.5;" /></g><text x="925.5" y="536.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">K 大（i↑，K = B_tx·2^i）：同通道连续块变长，同通道步长 K·N_ch</text></g><g class="Z3JpZC5iMA=="><g class="shape"><rect x="318" y="60" width="67" height="44" rx="6" stroke="#000536" fill="#BCDDFB" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="351.5" y="87.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">[0, K)</text></g><g class="Z3JpZC5iMQ=="><g class="shape"><rect x="425" y="60" width="77" height="44" rx="6" stroke="#000536" fill="#BCDDFB" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="463.5" y="87.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">[K, 2K)</text></g><g class="Z3JpZC5iMg=="><g class="shape"><rect x="542" y="60" width="86" height="44" rx="6" stroke="#000536" fill="#BCDDFB" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="585" y="87.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">[2K, 3K)</text></g><g class="Z3JpZC5iMw=="><g class="shape"><rect x="668" y="60" width="86" height="44" rx="6" stroke="#000536" fill="#BCDDFB" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="711" y="87.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">[3K, 4K)</text></g><g class="Z3JpZC5iNA=="><g class="shape"><rect x="794" y="60" width="102" height="44" rx="6" stroke="#000536" fill="#BCDDFB" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="845" y="87.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">…</text></g><g class="Z3JpZC5jMA=="><g class="shape"><rect x="318" y="144" width="67" height="44" rx="6" stroke="#000536" fill="#BCDDFB" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="351.5" y="171.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">ch 0</text></g><g class="Z3JpZC5jMQ=="><g class="shape"><rect x="425" y="144" width="77" height="44" rx="6" stroke="#000536" fill="#BCDDFB" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="463.5" y="171.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">ch 1</text></g><g class="Z3JpZC5jMg=="><g class="shape"><rect x="542" y="144" width="86" height="44" rx="6" stroke="#000536" fill="#BCDDFB" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="585" y="171.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">ch 2</text></g><g class="Z3JpZC5jMw=="><g class="shape"><rect x="668" y="144" width="86" height="44" rx="6" stroke="#000536" fill="#BCDDFB" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="711" y="171.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">ch 3</text></g><g class="Z3JpZC5jNA=="><g class="shape"><rect x="794" y="144" width="102" height="44" rx="6" stroke="#000536" fill="#BCDDFB" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="845" y="171.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">回到 ch 0</text></g><g class="KGdyaWQgLSZndDsgbm90ZSlbMF0="><marker id="mk-1442374647-1bs1sx6_" markerWidth="10" markerHeight="12" refX="7.75" refY="6" viewBox="0 0 10 12" orient="auto" markerUnits="userSpaceOnUse"><polygon points="0,0 10,6 0,12" fill="#000536" class="connection fill-B1" stroke-width="1.5" /></marker><path d="M 607 249.25 L 607 345" stroke="#000536" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-1442374647-1bs1sx6_)" mask="url(#d2-ee2dfa8320da4c43aa76b4a8f4934c7e)" /></g><g class="KG5vdGUgLSZndDsgc21hbGwpWzBd"><path d="M 607 393.5 L 607 434 S 607 442 599 442 L 301 442 S 293 442 293 450 L 293 506" stroke="#000536" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-1442374647-1bs1sx6_)" mask="url(#d2-ee2dfa8320da4c43aa76b4a8f4934c7e)" /><rect x="241" y="465" width="51" height="21" rx="4" fill="#FFFFFF" class="edge-label-wash fill-N7" /><text x="266.5" y="480" fill="#676C7E" class="text fill-N2" style="text-anchor:middle;font-size:13px">K 减小</text></g><g class="KG5vdGUgLSZndDsgYmlnKVswXQ=="><path d="M 607 393.5 L 607 434 S 607 442 615 442 L 918 442 S 926 442 926 450 L 926 506" stroke="#000536" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-1442374647-1bs1sx6_)" mask="url(#d2-ee2dfa8320da4c43aa76b4a8f4934c7e)" /><rect x="927" y="465" width="51" height="21" rx="4" fill="#FFFFFF" class="edge-label-wash fill-N7" /><text x="952.5" y="480" fill="#676C7E" class="text fill-N2" style="text-anchor:middle;font-size:13px">K 增大</text></g><mask id="d2-ee2dfa8320da4c43aa76b4a8f4934c7e" maskUnits="userSpaceOnUse" x="-21" y="-21" width="1257" height="595"><rect x="-21" y="-21" width="1257" height="595" fill="white" /><rect x="242" y="466" width="49" height="19" fill="rgba(0,0,0,0.75)" /><rect x="928" y="466" width="49" height="19" fill="rgba(0,0,0,0.75)" /></mask></svg></svg></div><div class="d2-dark"><svg style="max-width:1257px;" data-d2-version="v0.12.0" preserveAspectRatio="xMinYMin meet" viewBox="0 0 1257 595" role="img" aria-label="Diagram"><svg class="d2-f4b0cb2456d44076a6267703094150a5 d2-svg" width="1257" height="595" viewBox="-21 -21 1257 595"><rect x="-21" y="-21" width="1257" height="595" fill="#1E1E2E" class=" fill-N7" stroke-width="0" /><style>.d2-f4b0cb2456d44076a6267703094150a5 .text{font-family:d2-f4b0cb2456d44076a6267703094150a5-font-regular}@font-face{font-family:d2-f4b0cb2456d44076a6267703094150a5-font-regular;src:url(data:font/woff2;base64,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)}.d2-f4b0cb2456d44076a6267703094150a5 .text-bold{font-family:d2-f4b0cb2456d44076a6267703094150a5-font-bold}@font-face{font-family:d2-f4b0cb2456d44076a6267703094150a5-font-bold;src:url(data:font/woff2;base64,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)}.shape{shape-rendering:geometricPrecision;stroke-linejoin:round}.connection{stroke-linecap:round;stroke-linejoin:round}.edge-label-wash{fill-opacity:0.86}.d2-f4b0cb2456d44076a6267703094150a5 .fill-N1{fill:#CDD6F4}.d2-f4b0cb2456d44076a6267703094150a5 .fill-N2{fill:#BAC2DE}.d2-f4b0cb2456d44076a6267703094150a5 .fill-N7{fill:#1E1E2E}.d2-f4b0cb2456d44076a6267703094150a5 .fill-B1{fill:#CBA6f7}.d2-f4b0cb2456d44076a6267703094150a5 .fill-B4{fill:#585B70}.d2-f4b0cb2456d44076a6267703094150a5 .fill-B5{fill:#45475A}.d2-f4b0cb2456d44076a6267703094150a5 .stroke-B1{stroke:#CBA6f7}.d2-f4b0cb2456d44076a6267703094150a5 .stroke-B2{stroke:#CBA6f7}.appendix text.text{fill:#CDD6F4}</style><g class="Z3JpZA=="><g class="shape"><rect x="146" y="0" width="922" height="248" rx="10" stroke="#CBA6f7" fill="#585B70" class=" stroke-B1 fill-B4" style="stroke-width:1;stroke-opacity:0.3;" /></g><text x="607" y="33" fill="#CDD6F4" class="text fill-N1" style="text-anchor:middle;font-size:28px">连续地址按 K 切片（K = B_tx·2^i），块与通道按顺序轮转对应</text></g><g class="bm90ZQ=="><g class="shape"><rect x="298" y="348" width="618" height="44" rx="6" stroke="#CBA6f7" fill="transparent" class=" stroke-B1" style="stroke-width:1.5;" /></g><text x="607" y="375.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">ch = ⌊a/K⌋ mod N_ch：每过 K 字节换下一个通道（--dram-interleave-bits）</text></g><g class="c21hbGw="><g class="shape"><rect x="0" y="509" width="586" height="44" rx="6" stroke="#CBA6f7" fill="transparent" class=" stroke-B1" style="stroke-width:1.5;" /></g><text x="293" y="536.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">K 小（i=0，K = B_tx）：同通道连续块短，很快轮转到下一个通道</text></g><g class="Ymln"><g class="shape"><rect x="636" y="509" width="579" height="44" rx="6" stroke="#CBA6f7" fill="transparent" class=" stroke-B1" style="stroke-width:1.5;" /></g><text x="925.5" y="536.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">K 大（i↑，K = B_tx·2^i）：同通道连续块变长，同通道步长 K·N_ch</text></g><g class="Z3JpZC5iMA=="><g class="shape"><rect x="318" y="60" width="67" height="44" rx="6" stroke="#CBA6f7" fill="#45475A" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="351.5" y="87.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">[0, K)</text></g><g class="Z3JpZC5iMQ=="><g class="shape"><rect x="425" y="60" width="77" height="44" rx="6" stroke="#CBA6f7" fill="#45475A" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="463.5" y="87.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">[K, 2K)</text></g><g class="Z3JpZC5iMg=="><g class="shape"><rect x="542" y="60" width="86" height="44" rx="6" stroke="#CBA6f7" fill="#45475A" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="585" y="87.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">[2K, 3K)</text></g><g class="Z3JpZC5iMw=="><g class="shape"><rect x="668" y="60" width="86" height="44" rx="6" stroke="#CBA6f7" fill="#45475A" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="711" y="87.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">[3K, 4K)</text></g><g class="Z3JpZC5iNA=="><g class="shape"><rect x="794" y="60" width="102" height="44" rx="6" stroke="#CBA6f7" fill="#45475A" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="845" y="87.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">…</text></g><g class="Z3JpZC5jMA=="><g class="shape"><rect x="318" y="144" width="67" height="44" rx="6" stroke="#CBA6f7" fill="#45475A" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="351.5" y="171.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">ch 0</text></g><g class="Z3JpZC5jMQ=="><g class="shape"><rect x="425" y="144" width="77" height="44" rx="6" stroke="#CBA6f7" fill="#45475A" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="463.5" y="171.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">ch 1</text></g><g class="Z3JpZC5jMg=="><g class="shape"><rect x="542" y="144" width="86" height="44" rx="6" stroke="#CBA6f7" fill="#45475A" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="585" y="171.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">ch 2</text></g><g class="Z3JpZC5jMw=="><g class="shape"><rect x="668" y="144" width="86" height="44" rx="6" stroke="#CBA6f7" fill="#45475A" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="711" y="171.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">ch 3</text></g><g class="Z3JpZC5jNA=="><g class="shape"><rect x="794" y="144" width="102" height="44" rx="6" stroke="#CBA6f7" fill="#45475A" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="845" y="171.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">回到 ch 0</text></g><g class="KGdyaWQgLSZndDsgbm90ZSlbMF0="><marker id="mk-188995540-1bs1sx6_" markerWidth="10" markerHeight="12" refX="7.75" refY="6" viewBox="0 0 10 12" orient="auto" markerUnits="userSpaceOnUse"><polygon points="0,0 10,6 0,12" fill="#CBA6f7" class="connection fill-B1" stroke-width="1.5" /></marker><path d="M 607 249.25 L 607 345" stroke="#CBA6f7" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-188995540-1bs1sx6_)" mask="url(#d2-f4b0cb2456d44076a6267703094150a5)" /></g><g class="KG5vdGUgLSZndDsgc21hbGwpWzBd"><path d="M 607 393.5 L 607 434 S 607 442 599 442 L 301 442 S 293 442 293 450 L 293 506" stroke="#CBA6f7" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-188995540-1bs1sx6_)" mask="url(#d2-f4b0cb2456d44076a6267703094150a5)" /><rect x="241" y="465" width="51" height="21" rx="4" fill="#1E1E2E" class="edge-label-wash fill-N7" /><text x="266.5" y="480" fill="#BAC2DE" class="text fill-N2" style="text-anchor:middle;font-size:13px">K 减小</text></g><g class="KG5vdGUgLSZndDsgYmlnKVswXQ=="><path d="M 607 393.5 L 607 434 S 607 442 615 442 L 918 442 S 926 442 926 450 L 926 506" stroke="#CBA6f7" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-188995540-1bs1sx6_)" mask="url(#d2-f4b0cb2456d44076a6267703094150a5)" /><rect x="927" y="465" width="51" height="21" rx="4" fill="#1E1E2E" class="edge-label-wash fill-N7" /><text x="952.5" y="480" fill="#BAC2DE" class="text fill-N2" style="text-anchor:middle;font-size:13px">K 增大</text></g><mask id="d2-f4b0cb2456d44076a6267703094150a5" maskUnits="userSpaceOnUse" x="-21" y="-21" width="1257" height="595"><rect x="-21" y="-21" width="1257" height="595" fill="white" /><rect x="242" y="466" width="49" height="19" fill="rgba(0,0,0,0.75)" /><rect x="928" y="466" width="49" height="19" fill="rgba(0,0,0,0.75)" /></mask></svg></svg></div></div>
+<p>也就是说 <span class="arithmatex">\(K\)</span> 决定的是「一段连续访问能在同一通道里待多长」：<span class="arithmatex">\(K\)</span> 小则轮转快，一拍更容易摊到
+多个通道上；<span class="arithmatex">\(K=B_{tx}2^{i}\)</span> 变大时同一通道的连续块变长、同通道步长 <span class="arithmatex">\(KN_{ch}\)</span> 也随之变大，
+一旦超过一个 DRAM row 就退化成第 6 节那组实测。</p>
+<h2 id="3">3 张量布局：三种分块地址生成</h2>
+<p>布局不是图级的统一标准，而是<strong>某个脉动实现的地址生成器</strong>：列组广播、行组广播、对角波前
+需要的连续向量不同，所以 <code>--layout</code> 直接选一种，而不是追求全图统一。</p>
+<p>记元素在线性行主序里的编号 <span class="arithmatex">\(e=rN+c\)</span>（<span class="arithmatex">\(r\)</span> 为 token 行，<span class="arithmatex">\(c\)</span> 为通道/列），元素宽度 <span class="arithmatex">\(b\)</span> 字节，
+分块宽度 <span class="arithmatex">\(\tau\)</span> 由 SRAM bank 字宽派生（<span class="arithmatex">\(\tau b=W_b\)</span>）。四种地址函数是：</p>
+<p><strong><code>contiguous</code>（默认）</strong>：不做重排，通道完全由第 2 节的交错决定。</p>
+<div class="arithmatex">\[
+a(r,c)=a_0+(rN+c)\,b
+\]</div>
+<p><strong><code>channel</code></strong>：<span class="arithmatex">\([c/\tau,\ \ell,\ \tau]\)</span>。同一 token 的 <span class="arithmatex">\(\tau\)</span> 个相邻通道连续存放，
+一个连续向量正好喂一个 PE 列组。</p>
+<div class="arithmatex">\[
+a(r,c)=a_0+\big(\lfloor c/\tau\rfloor M+r\big)\,\tau b+(c\bmod\tau)\,b
+\]</div>
+<p><strong><code>token</code></strong>：<span class="arithmatex">\([\ell/\tau,\ c,\ \tau]\)</span>。同一通道的 <span class="arithmatex">\(\tau\)</span> 个相邻 token 连续存放，
+对应按行组广播的实现。</p>
+<div class="arithmatex">\[
+a(r,c)=a_0+\big(\lfloor r/\tau\rfloor N+c\big)\,\tau b+(r\bmod\tau)\,b
+\]</div>
+<p><strong><code>skewed</code></strong>：在 <code>channel</code> 基础上，把第 <span class="arithmatex">\(g=\lfloor c/\tau\rfloor\)</span> 个通道组整体的 token
+相位旋转 <span class="arithmatex">\(g\)</span>，让对角波前在每一拍读到不同组的同一相位，且不额外增加容量。</p>
+<div class="arithmatex">\[
+a(r,c)=a_0+\Big(gM+\big((r+g)\bmod M\big)\Big)\,\tau b+(c\bmod\tau)\,b,
+\qquad g=\lfloor c/\tau\rfloor
+\]</div>
+<p>三种分块都把被分的那一维补齐到 <span class="arithmatex">\(\tau\)</span> 的倍数（padding 计入容量、不参与计算），
+所以元素到地址是<strong>一一映射</strong>，不会有两个元素抢同一地址。</p>
+<p><strong>通道仍然由地址低位决定</strong>，与第 2 节完全一致：</p>
+<div class="arithmatex">\[
+\mathrm{ch}=\left\lfloor \frac{a}{K}\right\rfloor \bmod N_{ch}
+\]</div>
+<p>也就是说，布局并没有换掉「地址 → 通道」的规则，它换的是<strong>哪些元素在同一拍被访问、因而
+同时压在哪些通道上</strong>。这就是为什么布局的收益必须体现在冲突周期和 DRAM 调度上，而不是
+体现在总流量上。</p>
+<p>以一个 4×4 矩阵、<span class="arithmatex">\(\tau=2\)</span> 为例（行 = token <span class="arithmatex">\(r\)</span>、列 = 通道 <span class="arithmatex">\(c\)</span>），格内数字是重排后的线性
+地址下标 <span class="arithmatex">\(\mathrm{permuted\ id}\)</span>，可以直接看出三种分块把哪些元素挤到了相邻地址：</p>
+<div class="d2"><div class="d2-light"><svg style="max-width:933px;" data-d2-version="v0.12.0" preserveAspectRatio="xMinYMin meet" viewBox="0 0 933 1982" role="img" aria-label="Diagram"><svg class="d2-08521d88385f463ab816fb40b715b235 d2-svg" width="933" height="1982" viewBox="-21 -21 933 1982"><rect x="-21" y="-21" width="933" height="1982" fill="#FFFFFF" class=" fill-N7" stroke-width="0" /><style>.d2-08521d88385f463ab816fb40b715b235 .text{font-family:d2-08521d88385f463ab816fb40b715b235-font-regular}@font-face{font-family:d2-08521d88385f463ab816fb40b715b235-font-regular;src:url(data:font/woff2;base64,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)}.d2-08521d88385f463ab816fb40b715b235 .text-bold{font-family:d2-08521d88385f463ab816fb40b715b235-font-bold}@font-face{font-family:d2-08521d88385f463ab816fb40b715b235-font-bold;src:url(data:font/woff2;base64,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)}.shape{shape-rendering:geometricPrecision;stroke-linejoin:round}.connection{stroke-linecap:round;stroke-linejoin:round}.edge-label-wash{fill-opacity:0.86}.d2-08521d88385f463ab816fb40b715b235 .fill-N1{fill:#0A0F25}.d2-08521d88385f463ab816fb40b715b235 .fill-N2{fill:#676C7E}.d2-08521d88385f463ab816fb40b715b235 .fill-N7{fill:#FFFFFF}.d2-08521d88385f463ab816fb40b715b235 .fill-B1{fill:#000536}.d2-08521d88385f463ab816fb40b715b235 .fill-B4{fill:#87BFF3}.d2-08521d88385f463ab816fb40b715b235 .fill-B5{fill:#BCDDFB}.d2-08521d88385f463ab816fb40b715b235 .fill-B6{fill:#E5F3FF}.d2-08521d88385f463ab816fb40b715b235 .stroke-B1{stroke:#000536}.d2-08521d88385f463ab816fb40b715b235 .stroke-B2{stroke:#0F66B7}.appendix text.text{fill:#0A0F25}</style><g class="bGVnZW5k"><g class="shape"><rect x="0" y="0" width="383" height="60" rx="6" stroke="#000536" fill="#E5F3FF" class=" stroke-B1 fill-B6" style="stroke-width:1.5;" /></g><text x="191.5" y="27.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px"><tspan x="191.5" dy="0">4×4 矩阵，行 = token r，列 = channel c，τ = 2</tspan><tspan x="191.5" dy="18.5">格内数字 = 重排后的线性地址</tspan></text></g><g class="Y29udGln"><g class="shape"><rect x="423" y="0" width="429" height="416" rx="10" stroke="#000536" fill="#87BFF3" class=" stroke-B1 fill-B4" style="stroke-width:1;stroke-opacity:0.3;" /></g><text x="637.5" y="33" fill="#0A0F25" class="text fill-N1" style="text-anchor:middle;font-size:28px">contiguous：e = r·4 + c</text></g><g class="Y2hhbg=="><g class="shape"><rect x="431" y="508" width="414" height="416" rx="10" stroke="#000536" fill="#87BFF3" class=" stroke-B1 fill-B4" style="stroke-width:1;stroke-opacity:0.3;" /></g><text x="638" y="541" fill="#0A0F25" class="text fill-N1" style="text-anchor:middle;font-size:28px">channel：(⌊c/τ⌋·4 + r)·τ + c%τ</text></g><g class="dG9r"><g class="shape"><rect x="427" y="1016" width="421" height="416" rx="10" stroke="#000536" fill="#87BFF3" class=" stroke-B1 fill-B4" style="stroke-width:1;stroke-opacity:0.3;" /></g><text x="637.5" y="1049" fill="#0A0F25" class="text fill-N1" style="text-anchor:middle;font-size:28px">token：(⌊r/τ⌋·4 + c)·τ + r%τ</text></g><g class="c2tldw=="><g class="shape"><rect x="383" y="1524" width="508" height="416" rx="10" stroke="#000536" fill="#87BFF3" class=" stroke-B1 fill-B4" style="stroke-width:1;stroke-opacity:0.3;" /></g><text x="637" y="1557" fill="#0A0F25" class="text fill-N1" style="text-anchor:middle;font-size:28px">skewed：组 g=⌊c/τ⌋ 的 token 相位 +g</text></g><g class="Y29udGlnLmMwMA=="><g class="shape"><rect x="483" y="60" width="47" height="44" rx="6" stroke="#000536" fill="#BCDDFB" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="506.5" y="87.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">0</text></g><g class="Y29udGlnLmMwMQ=="><g class="shape"><rect x="570" y="60" width="47" height="44" rx="6" stroke="#000536" fill="#BCDDFB" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="593.5" y="87.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">1</text></g><g class="Y29udGlnLmMwMg=="><g class="shape"><rect x="657" y="60" width="48" height="44" rx="6" stroke="#000536" fill="#BCDDFB" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="681" y="87.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">2</text></g><g class="Y29udGlnLmMwMw=="><g class="shape"><rect x="745" y="60" width="47" height="44" rx="6" stroke="#000536" fill="#BCDDFB" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="768.5" y="87.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">3</text></g><g class="Y29udGlnLmMxMA=="><g class="shape"><rect x="483" y="144" width="47" height="44" rx="6" stroke="#000536" fill="#BCDDFB" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="506.5" y="171.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">4</text></g><g class="Y29udGlnLmMxMQ=="><g class="shape"><rect x="570" y="144" width="47" height="44" rx="6" stroke="#000536" fill="#BCDDFB" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="593.5" y="171.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">5</text></g><g class="Y29udGlnLmMxMg=="><g class="shape"><rect x="657" y="144" width="48" height="44" rx="6" stroke="#000536" fill="#BCDDFB" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="681" y="171.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">6</text></g><g class="Y29udGlnLmMxMw=="><g class="shape"><rect x="745" y="144" width="47" height="44" rx="6" stroke="#000536" fill="#BCDDFB" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="768.5" y="171.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">7</text></g><g class="Y29udGlnLmMyMA=="><g class="shape"><rect x="483" y="228" width="47" height="44" rx="6" stroke="#000536" fill="#BCDDFB" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="506.5" y="255.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">8</text></g><g class="Y29udGlnLmMyMQ=="><g class="shape"><rect x="570" y="228" width="47" height="44" rx="6" stroke="#000536" fill="#BCDDFB" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="593.5" y="255.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">9</text></g><g class="Y29udGlnLmMyMg=="><g class="shape"><rect x="657" y="228" width="48" height="44" rx="6" stroke="#000536" fill="#BCDDFB" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="681" y="255.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">10</text></g><g class="Y29udGlnLmMyMw=="><g class="shape"><rect x="745" y="228" width="47" height="44" rx="6" stroke="#000536" fill="#BCDDFB" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="768.5" y="255.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">11</text></g><g class="Y29udGlnLmMzMA=="><g class="shape"><rect x="483" y="312" width="47" height="44" rx="6" stroke="#000536" fill="#BCDDFB" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="506.5" y="339.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">12</text></g><g class="Y29udGlnLmMzMQ=="><g class="shape"><rect x="570" y="312" width="47" height="44" rx="6" stroke="#000536" fill="#BCDDFB" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="593.5" y="339.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">13</text></g><g class="Y29udGlnLmMzMg=="><g class="shape"><rect x="657" y="312" width="48" height="44" rx="6" stroke="#000536" fill="#BCDDFB" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="681" y="339.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">14</text></g><g class="Y29udGlnLmMzMw=="><g class="shape"><rect x="745" y="312" width="47" height="44" rx="6" stroke="#000536" fill="#BCDDFB" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="768.5" y="339.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">15</text></g><g class="Y2hhbi5jMDA="><g class="shape"><rect x="491" y="568" width="40" height="44" rx="6" stroke="#000536" fill="#BCDDFB" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="511" y="595.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">0</text></g><g class="Y2hhbi5jMDE="><g class="shape"><rect x="571" y="568" width="39" height="44" rx="6" stroke="#000536" fill="#BCDDFB" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="590.5" y="595.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">1</text></g><g class="Y2hhbi5jMDI="><g class="shape"><rect x="650" y="568" width="48" height="44" rx="6" stroke="#000536" fill="#BCDDFB" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="674" y="595.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">8</text></g><g class="Y2hhbi5jMDM="><g class="shape"><rect x="738" y="568" width="47" height="44" rx="6" stroke="#000536" fill="#BCDDFB" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="761.5" y="595.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">9</text></g><g class="Y2hhbi5jMTA="><g class="shape"><rect x="491" y="652" width="40" height="44" rx="6" stroke="#000536" fill="#BCDDFB" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="511" y="679.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">2</text></g><g class="Y2hhbi5jMTE="><g class="shape"><rect x="571" y="652" width="39" height="44" rx="6" stroke="#000536" fill="#BCDDFB" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="590.5" y="679.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">3</text></g><g class="Y2hhbi5jMTI="><g class="shape"><rect x="650" y="652" width="48" height="44" rx="6" stroke="#000536" fill="#BCDDFB" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="674" y="679.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">10</text></g><g class="Y2hhbi5jMTM="><g class="shape"><rect x="738" y="652" width="47" height="44" rx="6" stroke="#000536" fill="#BCDDFB" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="761.5" y="679.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">11</text></g><g class="Y2hhbi5jMjA="><g class="shape"><rect x="491" y="736" width="40" height="44" rx="6" stroke="#000536" fill="#BCDDFB" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="511" y="763.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">4</text></g><g class="Y2hhbi5jMjE="><g class="shape"><rect x="571" y="736" width="39" height="44" rx="6" stroke="#000536" fill="#BCDDFB" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="590.5" y="763.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">5</text></g><g class="Y2hhbi5jMjI="><g class="shape"><rect x="650" y="736" width="48" height="44" rx="6" stroke="#000536" fill="#BCDDFB" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="674" y="763.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">12</text></g><g class="Y2hhbi5jMjM="><g class="shape"><rect x="738" y="736" width="47" height="44" rx="6" stroke="#000536" fill="#BCDDFB" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="761.5" y="763.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">13</text></g><g class="Y2hhbi5jMzA="><g class="shape"><rect x="491" y="820" width="40" height="44" rx="6" stroke="#000536" fill="#BCDDFB" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="511" y="847.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">6</text></g><g class="Y2hhbi5jMzE="><g class="shape"><rect x="571" y="820" width="39" height="44" rx="6" stroke="#000536" fill="#BCDDFB" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="590.5" y="847.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">7</text></g><g class="Y2hhbi5jMzI="><g class="shape"><rect x="650" y="820" width="48" height="44" rx="6" stroke="#000536" fill="#BCDDFB" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="674" y="847.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">14</text></g><g class="Y2hhbi5jMzM="><g class="shape"><rect x="738" y="820" width="47" height="44" rx="6" stroke="#000536" fill="#BCDDFB" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="761.5" y="847.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">15</text></g><g class="dG9rLmMwMA=="><g class="shape"><rect x="487" y="1076" width="39" height="44" rx="6" stroke="#000536" fill="#BCDDFB" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="506.5" y="1103.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">0</text></g><g class="dG9rLmMwMQ=="><g class="shape"><rect x="566" y="1076" width="47" height="44" rx="6" stroke="#000536" fill="#BCDDFB" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="589.5" y="1103.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">2</text></g><g class="dG9rLmMwMg=="><g class="shape"><rect x="653" y="1076" width="47" height="44" rx="6" stroke="#000536" fill="#BCDDFB" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="676.5" y="1103.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">4</text></g><g class="dG9rLmMwMw=="><g class="shape"><rect x="740" y="1076" width="48" height="44" rx="6" stroke="#000536" fill="#BCDDFB" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="764" y="1103.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">6</text></g><g class="dG9rLmMxMA=="><g class="shape"><rect x="487" y="1160" width="39" height="44" rx="6" stroke="#000536" fill="#BCDDFB" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="506.5" y="1187.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">1</text></g><g class="dG9rLmMxMQ=="><g class="shape"><rect x="566" y="1160" width="47" height="44" rx="6" stroke="#000536" fill="#BCDDFB" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="589.5" y="1187.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">3</text></g><g class="dG9rLmMxMg=="><g class="shape"><rect x="653" y="1160" width="47" height="44" rx="6" stroke="#000536" fill="#BCDDFB" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="676.5" y="1187.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">5</text></g><g class="dG9rLmMxMw=="><g class="shape"><rect x="740" y="1160" width="48" height="44" rx="6" stroke="#000536" fill="#BCDDFB" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="764" y="1187.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">7</text></g><g class="dG9rLmMyMA=="><g class="shape"><rect x="487" y="1244" width="39" height="44" rx="6" stroke="#000536" fill="#BCDDFB" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="506.5" y="1271.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">8</text></g><g class="dG9rLmMyMQ=="><g class="shape"><rect x="566" y="1244" width="47" height="44" rx="6" stroke="#000536" fill="#BCDDFB" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="589.5" y="1271.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">10</text></g><g class="dG9rLmMyMg=="><g class="shape"><rect x="653" y="1244" width="47" height="44" rx="6" stroke="#000536" fill="#BCDDFB" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="676.5" y="1271.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">12</text></g><g class="dG9rLmMyMw=="><g class="shape"><rect x="740" y="1244" width="48" height="44" rx="6" stroke="#000536" fill="#BCDDFB" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="764" y="1271.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">14</text></g><g class="dG9rLmMzMA=="><g class="shape"><rect x="487" y="1328" width="39" height="44" rx="6" stroke="#000536" fill="#BCDDFB" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="506.5" y="1355.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">9</text></g><g class="dG9rLmMzMQ=="><g class="shape"><rect x="566" y="1328" width="47" height="44" rx="6" stroke="#000536" fill="#BCDDFB" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="589.5" y="1355.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">11</text></g><g class="dG9rLmMzMg=="><g class="shape"><rect x="653" y="1328" width="47" height="44" rx="6" stroke="#000536" fill="#BCDDFB" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="676.5" y="1355.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">13</text></g><g class="dG9rLmMzMw=="><g class="shape"><rect x="740" y="1328" width="48" height="44" rx="6" stroke="#000536" fill="#BCDDFB" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="764" y="1355.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">15</text></g><g class="c2tldy5jMDA="><g class="shape"><rect x="490" y="1584" width="40" height="44" rx="6" stroke="#000536" fill="#BCDDFB" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="510" y="1611.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">0</text></g><g class="c2tldy5jMDE="><g class="shape"><rect x="570" y="1584" width="39" height="44" rx="6" stroke="#000536" fill="#BCDDFB" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="589.5" y="1611.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">1</text></g><g class="c2tldy5jMDI="><g class="shape"><rect x="649" y="1584" width="48" height="44" rx="6" stroke="#000536" fill="#BCDDFB" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="673" y="1611.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">10</text></g><g class="c2tldy5jMDM="><g class="shape"><rect x="737" y="1584" width="47" height="44" rx="6" stroke="#000536" fill="#BCDDFB" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="760.5" y="1611.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">11</text></g><g class="c2tldy5jMTA="><g class="shape"><rect x="490" y="1668" width="40" height="44" rx="6" stroke="#000536" fill="#BCDDFB" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="510" y="1695.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">2</text></g><g class="c2tldy5jMTE="><g class="shape"><rect x="570" y="1668" width="39" height="44" rx="6" stroke="#000536" fill="#BCDDFB" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="589.5" y="1695.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">3</text></g><g class="c2tldy5jMTI="><g class="shape"><rect x="649" y="1668" width="48" height="44" rx="6" stroke="#000536" fill="#BCDDFB" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="673" y="1695.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">12</text></g><g class="c2tldy5jMTM="><g class="shape"><rect x="737" y="1668" width="47" height="44" rx="6" stroke="#000536" fill="#BCDDFB" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="760.5" y="1695.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">13</text></g><g class="c2tldy5jMjA="><g class="shape"><rect x="490" y="1752" width="40" height="44" rx="6" stroke="#000536" fill="#BCDDFB" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="510" y="1779.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">4</text></g><g class="c2tldy5jMjE="><g class="shape"><rect x="570" y="1752" width="39" height="44" rx="6" stroke="#000536" fill="#BCDDFB" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="589.5" y="1779.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">5</text></g><g class="c2tldy5jMjI="><g class="shape"><rect x="649" y="1752" width="48" height="44" rx="6" stroke="#000536" fill="#BCDDFB" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="673" y="1779.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">14</text></g><g class="c2tldy5jMjM="><g class="shape"><rect x="737" y="1752" width="47" height="44" rx="6" stroke="#000536" fill="#BCDDFB" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="760.5" y="1779.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">15</text></g><g class="c2tldy5jMzA="><g class="shape"><rect x="490" y="1836" width="40" height="44" rx="6" stroke="#000536" fill="#BCDDFB" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="510" y="1863.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">6</text></g><g class="c2tldy5jMzE="><g class="shape"><rect x="570" y="1836" width="39" height="44" rx="6" stroke="#000536" fill="#BCDDFB" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="589.5" y="1863.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">7</text></g><g class="c2tldy5jMzI="><g class="shape"><rect x="649" y="1836" width="48" height="44" rx="6" stroke="#000536" fill="#BCDDFB" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="673" y="1863.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">8</text></g><g class="c2tldy5jMzM="><g class="shape"><rect x="737" y="1836" width="47" height="44" rx="6" stroke="#000536" fill="#BCDDFB" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="760.5" y="1863.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">9</text></g><g class="KGNvbnRpZyAtJmd0OyBjaGFuKVswXQ=="><marker id="mk-2957509563-1bs1sx6_" markerWidth="10" markerHeight="12" refX="7.75" refY="6" viewBox="0 0 10 12" orient="auto" markerUnits="userSpaceOnUse"><polygon points="0,0 10,6 0,12" fill="#000536" class="connection fill-B1" stroke-width="1.5" /></marker><path d="M 638 417.25 L 638 505.25" stroke="#000536" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-2957509563-1bs1sx6_)" mask="url(#d2-08521d88385f463ab816fb40b715b235)" /><rect x="639" y="452" width="89" height="21" rx="4" fill="#FFFFFF" class="edge-label-wash fill-N7" /><text x="683.5" y="467" fill="#676C7E" class="text fill-N2" style="text-anchor:middle;font-size:13px">按通道分块</text></g><g class="KGNoYW4gLSZndDsgdG9rKVswXQ=="><path d="M 638 925.25 L 638 1013.25" stroke="#000536" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-2957509563-1bs1sx6_)" mask="url(#d2-08521d88385f463ab816fb40b715b235)" /><rect x="639" y="960" width="89" height="21" rx="4" fill="#FFFFFF" class="edge-label-wash fill-N7" /><text x="683.5" y="975" fill="#676C7E" class="text fill-N2" style="text-anchor:middle;font-size:13px">换分块维度</text></g><g class="KHRvayAtJmd0OyBza2V3KVswXQ=="><path d="M 637 1433.25 L 637 1521.25" stroke="#000536" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-2957509563-1bs1sx6_)" mask="url(#d2-08521d88385f463ab816fb40b715b235)" /><rect x="638" y="1468" width="86" height="21" rx="4" fill="#FFFFFF" class="edge-label-wash fill-N7" /><text x="681" y="1483" fill="#676C7E" class="text fill-N2" style="text-anchor:middle;font-size:13px">组 g 相位 +g</text></g><mask id="d2-08521d88385f463ab816fb40b715b235" maskUnits="userSpaceOnUse" x="-21" y="-21" width="933" height="1982"><rect x="-21" y="-21" width="933" height="1982" fill="white" /><rect x="640" y="453" width="87" height="19" fill="rgba(0,0,0,0.75)" /><rect x="640" y="961" width="87" height="19" fill="rgba(0,0,0,0.75)" /><rect x="639" y="1469" width="84" height="19" fill="rgba(0,0,0,0.75)" /></mask></svg></svg></div><div class="d2-dark"><svg style="max-width:933px;" data-d2-version="v0.12.0" preserveAspectRatio="xMinYMin meet" viewBox="0 0 933 1982" role="img" aria-label="Diagram"><svg class="d2-d7639812e851419aab72148d2658af77 d2-svg" width="933" height="1982" viewBox="-21 -21 933 1982"><rect x="-21" y="-21" width="933" height="1982" fill="#1E1E2E" class=" fill-N7" stroke-width="0" /><style>.d2-d7639812e851419aab72148d2658af77 .text{font-family:d2-d7639812e851419aab72148d2658af77-font-regular}@font-face{font-family:d2-d7639812e851419aab72148d2658af77-font-regular;src:url(data:font/woff2;base64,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)}.d2-d7639812e851419aab72148d2658af77 .text-bold{font-family:d2-d7639812e851419aab72148d2658af77-font-bold}@font-face{font-family:d2-d7639812e851419aab72148d2658af77-font-bold;src:url(data:font/woff2;base64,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)}.shape{shape-rendering:geometricPrecision;stroke-linejoin:round}.connection{stroke-linecap:round;stroke-linejoin:round}.edge-label-wash{fill-opacity:0.86}.d2-d7639812e851419aab72148d2658af77 .fill-N1{fill:#CDD6F4}.d2-d7639812e851419aab72148d2658af77 .fill-N2{fill:#BAC2DE}.d2-d7639812e851419aab72148d2658af77 .fill-N7{fill:#1E1E2E}.d2-d7639812e851419aab72148d2658af77 .fill-B1{fill:#CBA6f7}.d2-d7639812e851419aab72148d2658af77 .fill-B4{fill:#585B70}.d2-d7639812e851419aab72148d2658af77 .fill-B5{fill:#45475A}.d2-d7639812e851419aab72148d2658af77 .fill-B6{fill:#313244}.d2-d7639812e851419aab72148d2658af77 .stroke-B1{stroke:#CBA6f7}.d2-d7639812e851419aab72148d2658af77 .stroke-B2{stroke:#CBA6f7}.appendix text.text{fill:#CDD6F4}</style><g class="bGVnZW5k"><g class="shape"><rect x="0" y="0" width="383" height="60" rx="6" stroke="#CBA6f7" fill="#313244" class=" stroke-B1 fill-B6" style="stroke-width:1.5;" /></g><text x="191.5" y="27.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px"><tspan x="191.5" dy="0">4×4 矩阵，行 = token r，列 = channel c，τ = 2</tspan><tspan x="191.5" dy="18.5">格内数字 = 重排后的线性地址</tspan></text></g><g class="Y29udGln"><g class="shape"><rect x="423" y="0" width="429" height="416" rx="10" stroke="#CBA6f7" fill="#585B70" class=" stroke-B1 fill-B4" style="stroke-width:1;stroke-opacity:0.3;" /></g><text x="637.5" y="33" fill="#CDD6F4" class="text fill-N1" style="text-anchor:middle;font-size:28px">contiguous：e = r·4 + c</text></g><g class="Y2hhbg=="><g class="shape"><rect x="431" y="508" width="414" height="416" rx="10" stroke="#CBA6f7" fill="#585B70" class=" stroke-B1 fill-B4" style="stroke-width:1;stroke-opacity:0.3;" /></g><text x="638" y="541" fill="#CDD6F4" class="text fill-N1" style="text-anchor:middle;font-size:28px">channel：(⌊c/τ⌋·4 + r)·τ + c%τ</text></g><g class="dG9r"><g class="shape"><rect x="427" y="1016" width="421" height="416" rx="10" stroke="#CBA6f7" fill="#585B70" class=" stroke-B1 fill-B4" style="stroke-width:1;stroke-opacity:0.3;" /></g><text x="637.5" y="1049" fill="#CDD6F4" class="text fill-N1" style="text-anchor:middle;font-size:28px">token：(⌊r/τ⌋·4 + c)·τ + r%τ</text></g><g class="c2tldw=="><g class="shape"><rect x="383" y="1524" width="508" height="416" rx="10" stroke="#CBA6f7" fill="#585B70" class=" stroke-B1 fill-B4" style="stroke-width:1;stroke-opacity:0.3;" /></g><text x="637" y="1557" fill="#CDD6F4" class="text fill-N1" style="text-anchor:middle;font-size:28px">skewed：组 g=⌊c/τ⌋ 的 token 相位 +g</text></g><g class="Y29udGlnLmMwMA=="><g class="shape"><rect x="483" y="60" width="47" height="44" rx="6" stroke="#CBA6f7" fill="#45475A" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="506.5" y="87.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">0</text></g><g class="Y29udGlnLmMwMQ=="><g class="shape"><rect x="570" y="60" width="47" height="44" rx="6" stroke="#CBA6f7" fill="#45475A" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="593.5" y="87.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">1</text></g><g class="Y29udGlnLmMwMg=="><g class="shape"><rect x="657" y="60" width="48" height="44" rx="6" stroke="#CBA6f7" fill="#45475A" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="681" y="87.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">2</text></g><g class="Y29udGlnLmMwMw=="><g class="shape"><rect x="745" y="60" width="47" height="44" rx="6" stroke="#CBA6f7" fill="#45475A" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="768.5" y="87.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">3</text></g><g class="Y29udGlnLmMxMA=="><g class="shape"><rect x="483" y="144" width="47" height="44" rx="6" stroke="#CBA6f7" fill="#45475A" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="506.5" y="171.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">4</text></g><g class="Y29udGlnLmMxMQ=="><g class="shape"><rect x="570" y="144" width="47" height="44" rx="6" stroke="#CBA6f7" fill="#45475A" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="593.5" y="171.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">5</text></g><g class="Y29udGlnLmMxMg=="><g class="shape"><rect x="657" y="144" width="48" height="44" rx="6" stroke="#CBA6f7" fill="#45475A" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="681" y="171.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">6</text></g><g class="Y29udGlnLmMxMw=="><g class="shape"><rect x="745" y="144" width="47" height="44" rx="6" stroke="#CBA6f7" fill="#45475A" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="768.5" y="171.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">7</text></g><g class="Y29udGlnLmMyMA=="><g class="shape"><rect x="483" y="228" width="47" height="44" rx="6" stroke="#CBA6f7" fill="#45475A" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="506.5" y="255.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">8</text></g><g class="Y29udGlnLmMyMQ=="><g class="shape"><rect x="570" y="228" width="47" height="44" rx="6" stroke="#CBA6f7" fill="#45475A" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="593.5" y="255.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">9</text></g><g class="Y29udGlnLmMyMg=="><g class="shape"><rect x="657" y="228" width="48" height="44" rx="6" stroke="#CBA6f7" fill="#45475A" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="681" y="255.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">10</text></g><g class="Y29udGlnLmMyMw=="><g class="shape"><rect x="745" y="228" width="47" height="44" rx="6" stroke="#CBA6f7" fill="#45475A" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="768.5" y="255.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">11</text></g><g class="Y29udGlnLmMzMA=="><g class="shape"><rect x="483" y="312" width="47" height="44" rx="6" stroke="#CBA6f7" fill="#45475A" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="506.5" y="339.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">12</text></g><g class="Y29udGlnLmMzMQ=="><g class="shape"><rect x="570" y="312" width="47" height="44" rx="6" stroke="#CBA6f7" fill="#45475A" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="593.5" y="339.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">13</text></g><g class="Y29udGlnLmMzMg=="><g class="shape"><rect x="657" y="312" width="48" height="44" rx="6" stroke="#CBA6f7" fill="#45475A" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="681" y="339.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">14</text></g><g class="Y29udGlnLmMzMw=="><g class="shape"><rect x="745" y="312" width="47" height="44" rx="6" stroke="#CBA6f7" fill="#45475A" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="768.5" y="339.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">15</text></g><g class="Y2hhbi5jMDA="><g class="shape"><rect x="491" y="568" width="40" height="44" rx="6" stroke="#CBA6f7" fill="#45475A" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="511" y="595.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">0</text></g><g class="Y2hhbi5jMDE="><g class="shape"><rect x="571" y="568" width="39" height="44" rx="6" stroke="#CBA6f7" fill="#45475A" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="590.5" y="595.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">1</text></g><g class="Y2hhbi5jMDI="><g class="shape"><rect x="650" y="568" width="48" height="44" rx="6" stroke="#CBA6f7" fill="#45475A" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="674" y="595.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">8</text></g><g class="Y2hhbi5jMDM="><g class="shape"><rect x="738" y="568" width="47" height="44" rx="6" stroke="#CBA6f7" fill="#45475A" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="761.5" y="595.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">9</text></g><g class="Y2hhbi5jMTA="><g class="shape"><rect x="491" y="652" width="40" height="44" rx="6" stroke="#CBA6f7" fill="#45475A" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="511" y="679.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">2</text></g><g class="Y2hhbi5jMTE="><g class="shape"><rect x="571" y="652" width="39" height="44" rx="6" stroke="#CBA6f7" fill="#45475A" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="590.5" y="679.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">3</text></g><g class="Y2hhbi5jMTI="><g class="shape"><rect x="650" y="652" width="48" height="44" rx="6" stroke="#CBA6f7" fill="#45475A" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="674" y="679.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">10</text></g><g class="Y2hhbi5jMTM="><g class="shape"><rect x="738" y="652" width="47" height="44" rx="6" stroke="#CBA6f7" fill="#45475A" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="761.5" y="679.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">11</text></g><g class="Y2hhbi5jMjA="><g class="shape"><rect x="491" y="736" width="40" height="44" rx="6" stroke="#CBA6f7" fill="#45475A" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="511" y="763.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">4</text></g><g class="Y2hhbi5jMjE="><g class="shape"><rect x="571" y="736" width="39" height="44" rx="6" stroke="#CBA6f7" fill="#45475A" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="590.5" y="763.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">5</text></g><g class="Y2hhbi5jMjI="><g class="shape"><rect x="650" y="736" width="48" height="44" rx="6" stroke="#CBA6f7" fill="#45475A" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="674" y="763.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">12</text></g><g class="Y2hhbi5jMjM="><g class="shape"><rect x="738" y="736" width="47" height="44" rx="6" stroke="#CBA6f7" fill="#45475A" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="761.5" y="763.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">13</text></g><g class="Y2hhbi5jMzA="><g class="shape"><rect x="491" y="820" width="40" height="44" rx="6" stroke="#CBA6f7" fill="#45475A" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="511" y="847.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">6</text></g><g class="Y2hhbi5jMzE="><g class="shape"><rect x="571" y="820" width="39" height="44" rx="6" stroke="#CBA6f7" fill="#45475A" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="590.5" y="847.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">7</text></g><g class="Y2hhbi5jMzI="><g class="shape"><rect x="650" y="820" width="48" height="44" rx="6" stroke="#CBA6f7" fill="#45475A" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="674" y="847.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">14</text></g><g class="Y2hhbi5jMzM="><g class="shape"><rect x="738" y="820" width="47" height="44" rx="6" stroke="#CBA6f7" fill="#45475A" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="761.5" y="847.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">15</text></g><g class="dG9rLmMwMA=="><g class="shape"><rect x="487" y="1076" width="39" height="44" rx="6" stroke="#CBA6f7" fill="#45475A" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="506.5" y="1103.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">0</text></g><g class="dG9rLmMwMQ=="><g class="shape"><rect x="566" y="1076" width="47" height="44" rx="6" stroke="#CBA6f7" fill="#45475A" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="589.5" y="1103.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">2</text></g><g class="dG9rLmMwMg=="><g class="shape"><rect x="653" y="1076" width="47" height="44" rx="6" stroke="#CBA6f7" fill="#45475A" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="676.5" y="1103.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">4</text></g><g class="dG9rLmMwMw=="><g class="shape"><rect x="740" y="1076" width="48" height="44" rx="6" stroke="#CBA6f7" fill="#45475A" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="764" y="1103.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">6</text></g><g class="dG9rLmMxMA=="><g class="shape"><rect x="487" y="1160" width="39" height="44" rx="6" stroke="#CBA6f7" fill="#45475A" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="506.5" y="1187.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">1</text></g><g class="dG9rLmMxMQ=="><g class="shape"><rect x="566" y="1160" width="47" height="44" rx="6" stroke="#CBA6f7" fill="#45475A" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="589.5" y="1187.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">3</text></g><g class="dG9rLmMxMg=="><g class="shape"><rect x="653" y="1160" width="47" height="44" rx="6" stroke="#CBA6f7" fill="#45475A" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="676.5" y="1187.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">5</text></g><g class="dG9rLmMxMw=="><g class="shape"><rect x="740" y="1160" width="48" height="44" rx="6" stroke="#CBA6f7" fill="#45475A" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="764" y="1187.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">7</text></g><g class="dG9rLmMyMA=="><g class="shape"><rect x="487" y="1244" width="39" height="44" rx="6" stroke="#CBA6f7" fill="#45475A" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="506.5" y="1271.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">8</text></g><g class="dG9rLmMyMQ=="><g class="shape"><rect x="566" y="1244" width="47" height="44" rx="6" stroke="#CBA6f7" fill="#45475A" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="589.5" y="1271.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">10</text></g><g class="dG9rLmMyMg=="><g class="shape"><rect x="653" y="1244" width="47" height="44" rx="6" stroke="#CBA6f7" fill="#45475A" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="676.5" y="1271.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">12</text></g><g class="dG9rLmMyMw=="><g class="shape"><rect x="740" y="1244" width="48" height="44" rx="6" stroke="#CBA6f7" fill="#45475A" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="764" y="1271.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">14</text></g><g class="dG9rLmMzMA=="><g class="shape"><rect x="487" y="1328" width="39" height="44" rx="6" stroke="#CBA6f7" fill="#45475A" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="506.5" y="1355.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">9</text></g><g class="dG9rLmMzMQ=="><g class="shape"><rect x="566" y="1328" width="47" height="44" rx="6" stroke="#CBA6f7" fill="#45475A" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="589.5" y="1355.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">11</text></g><g class="dG9rLmMzMg=="><g class="shape"><rect x="653" y="1328" width="47" height="44" rx="6" stroke="#CBA6f7" fill="#45475A" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="676.5" y="1355.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">13</text></g><g class="dG9rLmMzMw=="><g class="shape"><rect x="740" y="1328" width="48" height="44" rx="6" stroke="#CBA6f7" fill="#45475A" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="764" y="1355.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">15</text></g><g class="c2tldy5jMDA="><g class="shape"><rect x="490" y="1584" width="40" height="44" rx="6" stroke="#CBA6f7" fill="#45475A" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="510" y="1611.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">0</text></g><g class="c2tldy5jMDE="><g class="shape"><rect x="570" y="1584" width="39" height="44" rx="6" stroke="#CBA6f7" fill="#45475A" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="589.5" y="1611.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">1</text></g><g class="c2tldy5jMDI="><g class="shape"><rect x="649" y="1584" width="48" height="44" rx="6" stroke="#CBA6f7" fill="#45475A" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="673" y="1611.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">10</text></g><g class="c2tldy5jMDM="><g class="shape"><rect x="737" y="1584" width="47" height="44" rx="6" stroke="#CBA6f7" fill="#45475A" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="760.5" y="1611.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">11</text></g><g class="c2tldy5jMTA="><g class="shape"><rect x="490" y="1668" width="40" height="44" rx="6" stroke="#CBA6f7" fill="#45475A" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="510" y="1695.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">2</text></g><g class="c2tldy5jMTE="><g class="shape"><rect x="570" y="1668" width="39" height="44" rx="6" stroke="#CBA6f7" fill="#45475A" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="589.5" y="1695.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">3</text></g><g class="c2tldy5jMTI="><g class="shape"><rect x="649" y="1668" width="48" height="44" rx="6" stroke="#CBA6f7" fill="#45475A" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="673" y="1695.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">12</text></g><g class="c2tldy5jMTM="><g class="shape"><rect x="737" y="1668" width="47" height="44" rx="6" stroke="#CBA6f7" fill="#45475A" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="760.5" y="1695.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">13</text></g><g class="c2tldy5jMjA="><g class="shape"><rect x="490" y="1752" width="40" height="44" rx="6" stroke="#CBA6f7" fill="#45475A" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="510" y="1779.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">4</text></g><g class="c2tldy5jMjE="><g class="shape"><rect x="570" y="1752" width="39" height="44" rx="6" stroke="#CBA6f7" fill="#45475A" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="589.5" y="1779.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">5</text></g><g class="c2tldy5jMjI="><g class="shape"><rect x="649" y="1752" width="48" height="44" rx="6" stroke="#CBA6f7" fill="#45475A" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="673" y="1779.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">14</text></g><g class="c2tldy5jMjM="><g class="shape"><rect x="737" y="1752" width="47" height="44" rx="6" stroke="#CBA6f7" fill="#45475A" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="760.5" y="1779.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">15</text></g><g class="c2tldy5jMzA="><g class="shape"><rect x="490" y="1836" width="40" height="44" rx="6" stroke="#CBA6f7" fill="#45475A" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="510" y="1863.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">6</text></g><g class="c2tldy5jMzE="><g class="shape"><rect x="570" y="1836" width="39" height="44" rx="6" stroke="#CBA6f7" fill="#45475A" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="589.5" y="1863.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">7</text></g><g class="c2tldy5jMzI="><g class="shape"><rect x="649" y="1836" width="48" height="44" rx="6" stroke="#CBA6f7" fill="#45475A" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="673" y="1863.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">8</text></g><g class="c2tldy5jMzM="><g class="shape"><rect x="737" y="1836" width="47" height="44" rx="6" stroke="#CBA6f7" fill="#45475A" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="760.5" y="1863.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">9</text></g><g class="KGNvbnRpZyAtJmd0OyBjaGFuKVswXQ=="><marker id="mk-1442946976-1bs1sx6_" markerWidth="10" markerHeight="12" refX="7.75" refY="6" viewBox="0 0 10 12" orient="auto" markerUnits="userSpaceOnUse"><polygon points="0,0 10,6 0,12" fill="#CBA6f7" class="connection fill-B1" stroke-width="1.5" /></marker><path d="M 638 417.25 L 638 505.25" stroke="#CBA6f7" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-1442946976-1bs1sx6_)" mask="url(#d2-d7639812e851419aab72148d2658af77)" /><rect x="639" y="452" width="89" height="21" rx="4" fill="#1E1E2E" class="edge-label-wash fill-N7" /><text x="683.5" y="467" fill="#BAC2DE" class="text fill-N2" style="text-anchor:middle;font-size:13px">按通道分块</text></g><g class="KGNoYW4gLSZndDsgdG9rKVswXQ=="><path d="M 638 925.25 L 638 1013.25" stroke="#CBA6f7" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-1442946976-1bs1sx6_)" mask="url(#d2-d7639812e851419aab72148d2658af77)" /><rect x="639" y="960" width="89" height="21" rx="4" fill="#1E1E2E" class="edge-label-wash fill-N7" /><text x="683.5" y="975" fill="#BAC2DE" class="text fill-N2" style="text-anchor:middle;font-size:13px">换分块维度</text></g><g class="KHRvayAtJmd0OyBza2V3KVswXQ=="><path d="M 637 1433.25 L 637 1521.25" stroke="#CBA6f7" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-1442946976-1bs1sx6_)" mask="url(#d2-d7639812e851419aab72148d2658af77)" /><rect x="638" y="1468" width="86" height="21" rx="4" fill="#1E1E2E" class="edge-label-wash fill-N7" /><text x="681" y="1483" fill="#BAC2DE" class="text fill-N2" style="text-anchor:middle;font-size:13px">组 g 相位 +g</text></g><mask id="d2-d7639812e851419aab72148d2658af77" maskUnits="userSpaceOnUse" x="-21" y="-21" width="933" height="1982"><rect x="-21" y="-21" width="933" height="1982" fill="white" /><rect x="640" y="453" width="87" height="19" fill="rgba(0,0,0,0.75)" /><rect x="640" y="961" width="87" height="19" fill="rgba(0,0,0,0.75)" /><rect x="639" y="1469" width="84" height="19" fill="rgba(0,0,0,0.75)" /></mask></svg></svg></div></div>
+<p>三种分块与 <code>contiguous</code> 的差别不在通道公式（都还是 <span class="arithmatex">\(\lfloor a/K\rfloor \bmod N_{ch}\)</span>），
+而在<strong>同一拍落到哪些地址</strong>。要判断某个实现该用哪种，先看它的 PE 是按列组读、按行组读，
+还是按对角波前读；再看 <span class="arithmatex">\(\tau b\)</span> 是否等于 bank 字宽 <span class="arithmatex">\(W_b\)</span>（粒度条件见第 6 节）。</p>
+<p>分块布局的代价是<strong>入口一次重排</strong>：从 <code>contiguous</code> 换到任何分块布局都要读一遍、写一遍，
+即 <span class="arithmatex">\(2\times\)</span> 张量字节数，单独记在 <code>layout_conversion_bytes</code> / <code>layout_conversion_cycles</code>；
+相邻算子若接受同一布局，中间张量保持不动，否则每个不兼容边界再付一次。实测数值见
+<a href="../onchip-parallelism/">片上并行与张量布局</a> 里同一配置下 <code>channel</code> / <code>token</code> / <code>skewed</code>
+的冲突周期对比。</p>
+<h2 id="4">4 布局的实现</h2>
+<p>配置层只有一枚字段，<code>MemoryConfig::layout</code>，枚举就是三种分块加一个不重排：</p>
+<div class="highlight"><pre><span></span><code><span class="k">pub</span><span class="w"> </span><span class="k">enum</span><span class="w"> </span><span class="nc">TensorLayout</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="n">Contiguous</span><span class="p">,</span>
+<span class="w">    </span><span class="n">ChannelBlocked</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">tau</span><span class="p">:</span><span class="w"> </span><span class="kt">usize</span><span class="w"> </span><span class="p">},</span>
+<span class="w">    </span><span class="n">TokenBlocked</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">tau</span><span class="p">:</span><span class="w"> </span><span class="kt">usize</span><span class="w"> </span><span class="p">},</span>
+<span class="w">    </span><span class="n">Skewed</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">tau</span><span class="p">:</span><span class="w"> </span><span class="kt">usize</span><span class="w"> </span><span class="p">},</span>
+<span class="p">}</span>
+</code></pre></div>
+<p><code>tau</code> 有三种来源（<code>TensorLayout::tau_for</code>）：</p>
+<ul>
+<li><code>Contiguous</code> 恒为 1，地址就是 <code>id</code>；</li>
+<li>裸写 <code>channel</code> / <code>token</code> / <code>skewed</code> 时 <code>tau = 0</code>，按操作数位宽派生
+  <span class="arithmatex">\(\tau_x = W_b / b_x\)</span>（<span class="arithmatex">\(W_b\)</span> 为 <code>--sram-bank-width</code>），保证 tile 填满一个 bank 字；
+  混合精度下各操作数 <span class="arithmatex">\(\tau\)</span> 不同：16 B 字宽下 fp16 是 8、int4 是 32、fp32 是 4；</li>
+<li><code>:&lt;tau&gt;</code> 显式固定，用于对照实验；<code>:0</code> 会被 CLI 直接拒绝。</li>
+</ul>
+<p>地址计算集中在布局模块（<code>permuted_id</code>），引擎在每次触发行时把元素 id 映射成
+张量内偏移，所以同一元素永远得到同一地址，跨 burst 的
+行局部性不再失真。<code>requires_conversion()</code> 决定是否计一次入口重排：除 <code>contiguous</code>
+外都记 <code>2×</code> 张量字节数。</p>
+<h2 id="5">5 通道数的收益：带宽账与饱和点</h2>
+<p>单通道的可持续带宽可以实测反推：把 1 通道的 stall 全算作访存时间，</p>
+<div class="arithmatex">\[
+B_{ch} = \frac{Q}{T_{stall}(1)} = \frac{84.93\ \text{MB}}{6.243\times10^{6}} = 13.6\ \text{B/tCK}
+\;\approx\; 16.3\ \text{GB/s}
+\]</div>
+<p>（<span class="arithmatex">\(t_{CK}\approx0.833\)</span> ns；DDR4-2400 x64 的引脚上限是 19.2 GB/s，模型里剩下的是
+行激活/命令间隔开销。）</p>
+<p>于是总时间有一个 roofline 下界：</p>
+<div class="arithmatex">\[
+T_{total} \;\ge\; \max\left(T_{cmp},\ \frac{Q}{N_{ch}B_{ch}}\right),
+\qquad Q = Q_{read} + Q_{write}
+\]</div>
+<p>令 <span class="arithmatex">\(\mu=T_{stall}(1)/T_{cmp}=6.87\)</span>，速度上限与所需通道数分别是</p>
+<div class="arithmatex">\[
+S(N_{ch}) \;\le\; 1+\mu = 7.87,
+\qquad
+N^{*} = \left\lceil \frac{Q}{B_{ch}\,T_{cmp}} \right\rceil = \left\lceil 6.87 \right\rceil = 7 \;\rightarrow\; 8
+\]</div>
+<p>实测 8 通道 7.45×（上界 7.87×），16 通道 7.75×，与「<span class="arithmatex">\(N^{*}\)</span> 取 2 的幂」完全吻合。
+<span class="arithmatex">\(N^{*}\)</span> 还有个更直观的形式——用它和算术强度挂钩：</p>
+<div class="arithmatex">\[
+I = \frac{2MNK}{Q} = 12.6\ \text{FLOP/B},
+\qquad
+\beta = \frac{1}{I} = 0.079\ \text{B/FLOP}
+\]</div>
+<div class="arithmatex">\[
+N^{*} = \left\lceil \frac{P_{eff}\,\beta}{B_{ch}} \right\rceil
+\]</div>
+<ul>
+<li>峰值阵列 <span class="arithmatex">\(P=1024\)</span> MAC/cycle（2048 FLOP/cycle）需要 <span class="arithmatex">\(2048\times0.079=162\)</span> B/cycle，
+  即 <strong>12 个通道</strong>；</li>
+<li>但该工作负载的计算利用率只有 50.6%，实际只有 590 MAC/cycle <span class="arithmatex">\(\Rightarrow\)</span> 94 B/cycle
+  <span class="arithmatex">\(\Rightarrow\)</span> <strong>7 个通道</strong>，取 8。</li>
+</ul>
+<p>这解释了一个反直觉的现象：<strong>阵列利用率越低，需要的通道越少</strong>。想同时吃满阵列和带宽，
+必须先把 tiling 做满（提高 compute utilization），再按上面的公式加通道，否则只会把
+通道堆在一条已经饱和不到一半的计算流水线后面。</p>
+<p>如果你更习惯用「访存时间 / 计算时间」这个比值，它等价于 <span class="arithmatex">\(\mu\)</span> 被通道数摊薄：</p>
+<div class="arithmatex">\[
+\Pi = \frac{Q/(N_{ch}B_{ch})}{T_{cmp}} = \frac{\mu}{N_{ch}}
+\begin{cases}
+\Pi &gt; 1 &amp; \text{访存受限（加通道有收益）}\\
+\Pi &lt; 1 &amp; \text{计算受限（加通道无收益）}
+\end{cases}
+\]</div>
+<p>8 通道时 <span class="arithmatex">\(\Pi = 6.87/8 = 0.86\)</span>，16 通道时 0.43——后者已经明显计算受限，实测也确实
+只剩 4% 收益。</p>
+<h2 id="6-k-dram-row">6 交错粒度：<span class="arithmatex">\(K\)</span> 必须小于一个 DRAM row</h2>
+<p>同一个 8 通道配置，只改 <code>interleave_bits</code>：</p>
+<table>
+<thead>
+<tr>
+<th><code>interleave_bits</code></th>
+<th>每通道连续块 <span class="arithmatex">\(K\)</span></th>
+<th>同通道步长 <span class="arithmatex">\(K N_{ch}\)</span></th>
+<th>stall 周期</th>
+<th>总周期</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0</td>
+<td>64 B</td>
+<td>512 B</td>
+<td>50 580</td>
+<td>959 891</td>
+</tr>
+<tr>
+<td>3</td>
+<td>512 B</td>
+<td>4 KiB</td>
+<td>54 237</td>
+<td>963 548</td>
+</tr>
+<tr>
+<td>6</td>
+<td>4 KiB</td>
+<td>32 KiB</td>
+<td>3 584 836</td>
+<td>4 494 147</td>
+</tr>
+<tr>
+<td>9</td>
+<td>32 KiB</td>
+<td>256 KiB</td>
+<td>6 085 528</td>
+<td>6 994 839</td>
+</tr>
+<tr>
+<td>12</td>
+<td>256 KiB</td>
+<td>2 MiB</td>
+<td>6 227 157</td>
+<td>7 136 468</td>
+</tr>
+</tbody>
+</table>
+<p>拐点出现在 4 KiB～32 KiB 之间，正好是这个配置的 <strong>row 大小</strong>：</p>
+<div class="arithmatex">\[
+R_{row} = N_{col} \times W_{ch}/8 = 1024 \times 8\ \text{B} = 8\ \text{KiB}
+\]</div>
+<p>条件是「同一通道的两次访问还落在同一个 row 里」：</p>
+<div class="arithmatex">\[
+K\,N_{ch} \le R_{row}
+\;\Longrightarrow\;
+i \le \log_2\frac{R_{row}}{B_{tx}N_{ch}} = \log_2\frac{8192}{512} = 4
+\]</div>
+<p><span class="arithmatex">\(i=0\)</span> 和 <span class="arithmatex">\(i=3\)</span> 满足条件（512 B / 4 KiB），<span class="arithmatex">\(i=6\)</span> 起步长 32 KiB 已经是 row 的 4 倍，
+每次访问都开新行，实测退化 4.7×；<span class="arithmatex">\(i=9\)</span> 之后一次 burst 几乎整段压在一个通道上，等于
+把多通道退回单通道。</p>
+<blockquote>
+<p>这条约束是布局设计的硬边界：<strong>任何「把张量按通道切块」的布局，块大小都不能超过
+<span class="arithmatex">\(R_{row}\)</span>，否则通道并行度拿到的收益会被行缺失全部吃掉。</strong></p>
+</blockquote>
+<h2 id="7">7 实测汇总</h2>
+<p>固定工作负载（GEMM 128×2048×2048、32×32 阵列、<code>ws</code>、fp32、256 KiB SRAM、双缓冲），
+只改 DRAM 配置里的控制器数量：</p>
+<table>
+<thead>
+<tr>
+<th>通道数</th>
+<th>计算周期</th>
+<th>stall 周期</th>
+<th>总周期</th>
+<th>相对 1 通道</th>
+<th>吞吐</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>909 311</td>
+<td>6 243 038</td>
+<td>7 152 349</td>
+<td>1.00×</td>
+<td>180.2 GOPS</td>
+</tr>
+<tr>
+<td>2</td>
+<td>909 311</td>
+<td>2 666 771</td>
+<td>3 576 082</td>
+<td>2.00×</td>
+<td>360.5 GOPS</td>
+</tr>
+<tr>
+<td>4</td>
+<td>909 311</td>
+<td>881 577</td>
+<td>1 790 888</td>
+<td>3.99×</td>
+<td>719.8 GOPS</td>
+</tr>
+<tr>
+<td>8</td>
+<td>909 311</td>
+<td>50 580</td>
+<td>959 891</td>
+<td>7.45×</td>
+<td>1 342.9 GOPS</td>
+</tr>
+<tr>
+<td>16</td>
+<td>909 311</td>
+<td>14 271</td>
+<td>923 582</td>
+<td>7.75×</td>
+<td>1 395.7 GOPS</td>
+</tr>
+</tbody>
+</table>
+<p>三条可以直接用的结论：</p>
+<ol>
+<li><strong>通道数是唯一近似线性的杠杆</strong>：1 → 8 通道把 stall 从 6.24 M 压到 50.6 k，总周期
+   缩短 7.45×，此后撞上计算墙（计算周期固定 909 311），16 通道只再多 4%。</li>
+<li><strong>交错粒度必须细</strong>：把 <code>interleave_bits</code> 从 0 提到 6（每通道 4 KiB 连续块）就会让
+   8 通道退化到 4.49 M 周期，提到 9 就几乎退回单通道水平（6.99 M）。原因是每通道的
+   访问步长超过了 DRAM 的一个 row。</li>
+<li><strong>布局是脉动实现的一部分，不是全局旋钮</strong>：<code>--layout</code> 选的是地址生成器
+   （<code>contiguous</code> / <code>channel</code> / <code>token</code> / <code>skewed</code>），它决定同一拍的访问落在哪些
+   SRAM 行与 DRAM 通道上，分块宽度由 bank 字宽派生（<span class="arithmatex">\(\tau b=W_b\)</span>）。三种分块布局的
+   差别远小于通道数和交错粒度（第 3 节）。</li>
+</ol>
+<p>按上面的账，选型顺序是：</p>
+<ol>
+<li>先按第 5 节的 <span class="arithmatex">\(N^{*}=\lceil P_{eff}\beta/B_{ch}\rceil\)</span> 定通道数，取 2 的幂；</li>
+<li>再按第 6 节的 <span class="arithmatex">\(K N_{ch}\le R_{row}\)</span> 定交错粒度；</li>
+<li>最后才按第 3 节选地址生成器：它决定同一拍压哪些通道，量级差异小于前两步。</li>
+</ol>
+<h2 id="8">8 复现</h2>
+<div class="highlight"><pre><span></span><code><span class="c1"># 1 通道基线</span>
+tensorcore<span class="w"> </span>gemm<span class="w"> </span>--m<span class="w"> </span><span class="m">128</span><span class="w"> </span>--n<span class="w"> </span><span class="m">2048</span><span class="w"> </span>--k<span class="w"> </span><span class="m">2048</span><span class="w"> </span>--height<span class="w"> </span><span class="m">32</span><span class="w"> </span>--width<span class="w"> </span><span class="m">32</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--dram<span class="w"> </span>configs/ddr4_2400.yaml
+
+<span class="c1"># 8 通道：--dram-channels 自动复制 controllers 列表，其余不变</span>
+tensorcore<span class="w"> </span>gemm<span class="w"> </span>--m<span class="w"> </span><span class="m">128</span><span class="w"> </span>--n<span class="w"> </span><span class="m">2048</span><span class="w"> </span>--k<span class="w"> </span><span class="m">2048</span><span class="w"> </span>--height<span class="w"> </span><span class="m">32</span><span class="w"> </span>--width<span class="w"> </span><span class="m">32</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--dram<span class="w"> </span>configs/ddr4_2400.yaml<span class="w"> </span>--dram-channels<span class="w"> </span><span class="m">8</span>
+
+<span class="c1"># 交错粒度扫描：0 / 3 / 6 / 9 / 12</span>
+tensorcore<span class="w"> </span>gemm<span class="w"> </span>--m<span class="w"> </span><span class="m">128</span><span class="w"> </span>--n<span class="w"> </span><span class="m">2048</span><span class="w"> </span>--k<span class="w"> </span><span class="m">2048</span><span class="w"> </span>--height<span class="w"> </span><span class="m">32</span><span class="w"> </span>--width<span class="w"> </span><span class="m">32</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--dram-channels<span class="w"> </span><span class="m">8</span><span class="w"> </span>--dram-interleave-bits<span class="w"> </span><span class="m">6</span>
+
+<span class="c1"># 地址生成器对比：contiguous / channel / token / skewed（裸写时 τ 逐操作数派生）</span>
+tensorcore<span class="w"> </span>gemm<span class="w"> </span>--m<span class="w"> </span><span class="m">128</span><span class="w"> </span>--n<span class="w"> </span><span class="m">2048</span><span class="w"> </span>--k<span class="w"> </span><span class="m">2048</span><span class="w"> </span>--height<span class="w"> </span><span class="m">32</span><span class="w"> </span>--width<span class="w"> </span><span class="m">32</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--dram-channels<span class="w"> </span><span class="m">16</span><span class="w"> </span>--sram-banks<span class="w"> </span><span class="m">8</span><span class="w"> </span>--sram-bank-width<span class="w"> </span><span class="m">16</span><span class="w"> </span>--layout<span class="w"> </span>skewed
+</code></pre></div>
+<p><code>controllers</code> 数量必须与 <code>CacheLineInterleave</code> 要求的 2 的幂一致（CLI 会直接拒绝非 2 的幂），
+且每个控制器的 <code>dram.count</code> 里第一维就是通道数，复制列表即等价于复制通道。</p>
+<h2 id="9">9 局限</h2>
+<ul>
+<li><strong>不建模数据总线占用</strong>：Ramulator 只约束命令间隔（tCCD/tRRD/tFAW 等），不占用 data
+  bus，所以单通道可持续带宽 13.6 B/tCK 反而低于 19.2 GB/s 的引脚上限；绝对 GOPS 偏
+  乐观，但<strong>通道之间的相对扩展性不受影响</strong>。</li>
+<li><strong><code>bandwidth util.</code> 是名义值</strong>：报告里的分母是配置中的 <code>bytes_per_cycle</code>（默认 64
+  B/cycle，对应 8 通道）。单通道配置该列需要除以 8 才是真实占用率，8 通道时 &gt;100% 是
+  因为分子按「事务字节数 / 总周期」算，而总周期里计算与访存是重叠的。</li>
+<li><strong>DRAM 侧仍是批量连续搬运</strong>：布局重排的是元素在张量内的偏移，作用在 SRAM 行号和逐拍
+  地址上；一次 tile 的片外读仍按 bump allocator 给的连续区间下发，所以布局改变的是
+  <code>sram_bank_conflict_cycles</code>，不是每个 DRAM 事务落在哪个通道。跨 burst 的行命中率同样
+  没有建模（bump allocator 不复用地址）。</li>
+<li>以上数字都是 <code>release</code> 构建、单线程、<code>sram_kb=256</code>、<code>ws</code> 数据流、<code>double_buffer</code>
+  开启的结果；关掉双缓冲后同一 8 通道配置的总周期是 17 055 664（180.6 GOPS），
+  即双缓冲本身带来 17.8× 的差别，<strong>它比通道数更重要，不能和通道实验混着谈</strong>。</li>
+</ul>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  回到页面顶部
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["navigation.sections", "navigation.top", "content.code.copy"], "search": "../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "\u5df2\u590d\u5236", "clipboard.copy": "\u590d\u5236", "search.result.more.one": "\u5728\u8be5\u9875\u4e0a\u8fd8\u6709 1 \u4e2a\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.more.other": "\u5728\u8be5\u9875\u4e0a\u8fd8\u6709 # \u4e2a\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.none": "\u6ca1\u6709\u627e\u5230\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.one": "\u627e\u5230 1 \u4e2a\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.other": "# \u4e2a\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.placeholder": "\u952e\u5165\u4ee5\u5f00\u59cb\u641c\u7d22", "search.result.term.missing": "\u7f3a\u5c11", "select.version": "\u9009\u62e9\u5f53\u524d\u7248\u672c"}, "version": null}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+        <script src="../javascripts/mathjax.js"></script>
+      
+        <script src="https://unpkg.com/mathjax@3/es5/tex-mml-chtml.js"></script>
+      
+    
+  </body>
+</html>

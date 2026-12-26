@@ -1,0 +1,1767 @@
+
+<!doctype html>
+<html lang="zh" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="脉动阵列、广播外积与 MX tensor core 三族矩阵乘法加速器的周期级模拟器 · Ramulator DRAM 后端">
+      
+      
+      
+        <link rel="canonical" href="https://akkaze.github.io/tensorcore-sim/cli/">
+      
+      
+        <link rel="prev" href="..">
+      
+      
+        <link rel="next" href="../api/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
+    
+    
+      
+        <title>命令行 - TensorCore · 矩阵乘法加速器模拟器</title>
+      
+    
+    
+      <link rel="stylesheet" href="../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../stylesheets/extra.css">
+    
+      <link rel="stylesheet" href="../assets/stylesheets/mkdocs_d2_plugin.css">
+    
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="teal" data-md-color-accent="amber">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#_1" class="md-skip">
+          跳转至
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="页眉">
+    <a href=".." title="TensorCore · 矩阵乘法加速器模拟器" class="md-header__button md-logo" aria-label="TensorCore · 矩阵乘法加速器模拟器" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            TensorCore · 矩阵乘法加速器模拟器
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              命令行
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="default" data-md-color-primary="teal" data-md-color-accent="amber"  aria-label="切换为深色"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="切换为深色" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m17.75 4.09-2.53 1.94.91 3.06-2.63-1.81-2.63 1.81.91-3.06-2.53-1.94L12.44 4l1.06-3 1.06 3zm3.5 6.91-1.64 1.25.59 1.98-1.7-1.17-1.7 1.17.59-1.98L15.75 11l2.06-.05L18.5 9l.69 1.95zm-2.28 4.95c.83-.08 1.72 1.1 1.19 1.85-.32.45-.66.87-1.08 1.27C15.17 23 8.84 23 4.94 19.07c-3.91-3.9-3.91-10.24 0-14.14.4-.4.82-.76 1.27-1.08.75-.53 1.93.36 1.85 1.19-.27 2.86.69 5.83 2.89 8.02a9.96 9.96 0 0 0 8.02 2.89m-1.64 2.02a12.08 12.08 0 0 1-7.8-3.47c-2.17-2.19-3.33-5-3.49-7.82-2.81 3.14-2.7 7.96.31 10.98 3.02 3.01 7.84 3.12 10.98.31"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="slate" data-md-color-primary="teal" data-md-color-accent="amber"  aria-label="切换为浅色"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="切换为浅色" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 7a5 5 0 0 1 5 5 5 5 0 0 1-5 5 5 5 0 0 1-5-5 5 5 0 0 1 5-5m0 2a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3m0-7 2.39 3.42C13.65 5.15 12.84 5 12 5s-1.65.15-2.39.42zM3.34 7l4.16-.35A7.2 7.2 0 0 0 5.94 8.5c-.44.74-.69 1.5-.83 2.29zm.02 10 1.76-3.77a7.131 7.131 0 0 0 2.38 4.14zM20.65 7l-1.77 3.79a7.02 7.02 0 0 0-2.38-4.15zm-.01 10-4.14.36c.59-.51 1.12-1.14 1.54-1.86.42-.73.69-1.5.83-2.29zM12 22l-2.41-3.44c.74.27 1.55.44 2.41.44.82 0 1.63-.17 2.37-.44z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="搜索" placeholder="搜索" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="查找">
+        
+        <button type="reset" class="md-search__icon md-icon" title="清空当前内容" aria-label="清空当前内容" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            正在初始化搜索引擎
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/akkaze/tensorcore-sim" title="前往仓库" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    akkaze/tensorcore-sim
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="导航栏" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href=".." title="TensorCore · 矩阵乘法加速器模拟器" class="md-nav__button md-logo" aria-label="TensorCore · 矩阵乘法加速器模拟器" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    TensorCore · 矩阵乘法加速器模拟器
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/akkaze/tensorcore-sim" title="前往仓库" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    akkaze/tensorcore-sim
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href=".." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    总览
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    使用
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    使用
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    命令行
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    命令行
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="目录">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      目录
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#_2" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        通用参数
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#-sram-banks-layout-clusters-split" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        片上并行 --sram-banks / --layout / --clusters / --split
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#-reduction-adder-trees-adder-fanin" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        归约 --reduction / --adder-trees / --adder-fanin
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#-impl-family" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        实现选择 --impl 与 family 参数
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#-datapath" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        数据通路 --datapath
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_3" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        示例
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#gemv-batch-weights" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        批量 GEMV --batch / --weights
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#topology" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        topology：多层工作负载
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#cfg" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        .cfg 配置兼容
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#json" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        JSON 字段
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Rust API
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    三种架构
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    三种架构
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../implementations/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    总览与对比
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../systolic/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    脉动阵列
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../mxcore/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    MX tensor core
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../outer/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    广播外积
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    数据流与并行
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    数据流与并行
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../dataflows/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    数据流与架构模板
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../datapath/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    数据通路与混合精度
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../onchip-parallelism/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    片上并行与张量布局
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../memory-parallelism/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    多通道并行与张量布局（片外）
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    结果与实现
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    结果与实现
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../results/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    结果
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../design/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    设计
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="目录">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      目录
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#_2" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        通用参数
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#-sram-banks-layout-clusters-split" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        片上并行 --sram-banks / --layout / --clusters / --split
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#-reduction-adder-trees-adder-fanin" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        归约 --reduction / --adder-trees / --adder-fanin
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#-impl-family" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        实现选择 --impl 与 family 参数
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#-datapath" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        数据通路 --datapath
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#_3" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        示例
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#gemv-batch-weights" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        批量 GEMV --batch / --weights
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#topology" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        topology：多层工作负载
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#cfg" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        .cfg 配置兼容
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#json" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        JSON 字段
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+  
+
+
+<h1 id="_1">命令行</h1>
+<blockquote>
+<p>本页是所有命令与旋钮。每个旋钮在模型里改变什么，见<a href="../implementations/">三种架构总览</a>
+下的<a href="../systolic/">脉动阵列</a>/<a href="../mxcore/">MX</a>/<a href="../outer/">外积</a>三页，以及
+<a href="../onchip-parallelism/">片上</a>/<a href="../memory-parallelism/">片外</a>两页。</p>
+</blockquote>
+<div class="highlight"><pre><span></span><code>tensorcore &lt;COMMAND&gt;
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th>命令</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>gemm</code></td>
+<td>仿真一个 GEMM <code>C[M,N] += A[M,K]·B[K,N]</code></td>
+</tr>
+<tr>
+<td><code>conv</code></td>
+<td>仿真卷积，经 im2col 转为 GEMM</td>
+</tr>
+<tr>
+<td><code>presets</code></td>
+<td>列出内置架构模板</td>
+</tr>
+</tbody>
+</table>
+<h2 id="_2">通用参数</h2>
+<table>
+<thead>
+<tr>
+<th>参数</th>
+<th>默认值</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>--preset</code></td>
+<td>无</td>
+<td>架构模板名（见 <code>presets</code>）</td>
+</tr>
+<tr>
+<td><code>--scale-config</code></td>
+<td>无</td>
+<td><code>.cfg</code>（INI），作为配置基线</td>
+</tr>
+<tr>
+<td><code>--dram</code></td>
+<td><code>configs/ddr4_2400.yaml</code></td>
+<td>Ramulator YAML 配置</td>
+</tr>
+<tr>
+<td><code>--dram-channels</code></td>
+<td><code>0</code>（沿用 YAML）</td>
+<td>DRAM 通道数：复制 YAML 的 <code>controllers</code> 列表，须为 2 的幂</td>
+</tr>
+<tr>
+<td><code>--dram-interleave-bits</code></td>
+<td>无（沿用 YAML）</td>
+<td>覆盖 <code>channel_mapper.interleave_bits</code>（每 <span class="arithmatex">\(2^k\)</span> 条 cache line 换通道）</td>
+</tr>
+<tr>
+<td><code>--height</code></td>
+<td>模板值 / 16</td>
+<td>脉动阵列行数 / 外积 tile 行数（outer 默认 32）</td>
+</tr>
+<tr>
+<td><code>--width</code></td>
+<td>模板值 / 16</td>
+<td>脉动阵列列数 / 外积 tile 列数（outer 默认 32）</td>
+</tr>
+<tr>
+<td><code>--dataflow</code></td>
+<td>模板值 / <code>ws</code></td>
+<td><code>ws</code>|<code>os</code>|<code>is</code>|<code>ws-os</code>|<code>as-os</code>|<code>rs</code>|<code>ws-is</code></td>
+</tr>
+<tr>
+<td><code>--sram-kb</code></td>
+<td>模板值 / 256</td>
+<td>片上缓冲（KiB）</td>
+</tr>
+<tr>
+<td><code>--datapath</code></td>
+<td>模板值 / <code>fp32</code></td>
+<td>PE 数据通路（激活×权重→累加器）</td>
+</tr>
+<tr>
+<td><code>--bytes-per-cycle</code></td>
+<td>模板值 / 64</td>
+<td>总线带宽（B/DRAM 周期）</td>
+</tr>
+<tr>
+<td><code>--no-double-buffer</code></td>
+<td>关闭</td>
+<td>关闭预取与计算重叠</td>
+</tr>
+<tr>
+<td><code>--stream-writeback</code></td>
+<td>关闭</td>
+<td>输出 cache line 算完最后一次更新即写回 DRAM，与计算重叠</td>
+</tr>
+<tr>
+<td><code>--json</code></td>
+<td>关闭</td>
+<td>以 JSON 输出统计</td>
+</tr>
+</tbody>
+</table>
+<p>显式参数<strong>覆盖</strong>模板中的对应字段，其余字段沿用模板。</p>
+<h2 id="-sram-banks-layout-clusters-split">片上并行 <code>--sram-banks</code> / <code>--layout</code> / <code>--clusters</code> / <code>--split</code></h2>
+<p>默认是「容量 + 单阵列」模型（与已发布的数据一致）；下面四个旋钮把模型扩展成
+逻辑多通道 SRAM、通道化张量布局与多计算集群，含义见
+<a href="../onchip-parallelism/">片上并行与张量布局</a>。</p>
+<table>
+<thead>
+<tr>
+<th>参数</th>
+<th>默认值</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>--sram-banks</code></td>
+<td><code>0</code>（关闭）</td>
+<td>SRAM 逻辑通道（bank）数 <span class="arithmatex">\(N_b\)</span>；<code>0</code> 表示只按容量建模</td>
+</tr>
+<tr>
+<td><code>--sram-bank-width</code></td>
+<td><code>16</code></td>
+<td>每个 bank 的字宽 <span class="arithmatex">\(W_b\)</span>（字节），建议取 <span class="arithmatex">\(\tau\cdot b\)</span></td>
+</tr>
+<tr>
+<td><code>--sram-ports</code></td>
+<td><code>1</code></td>
+<td>每个 bank 每拍能服务的字数 <span class="arithmatex">\(P_p\)</span></td>
+</tr>
+<tr>
+<td><code>--layout</code></td>
+<td><code>contiguous</code></td>
+<td><code>contiguous</code>（连续串行）；<code>channel[:tau]</code>（通道分块，对应 PE 列组向量）；<code>token[:tau]</code>（token 分块，对应 PE 行组向量）；<code>skewed[:tau]</code>（通道分块并对 token 做相位旋转，对应对角波前）。裸写分块名时逐操作数自动 <span class="arithmatex">\(\tau=W_b/b\)</span>，<code>:&lt;tau&gt;</code> 固定宽度</td>
+</tr>
+<tr>
+<td><code>--clusters</code></td>
+<td><code>1</code></td>
+<td>计算集群数 <span class="arithmatex">\(P\)</span>，共享同一条片外带宽</td>
+</tr>
+<tr>
+<td><code>--split</code></td>
+<td><code>n</code></td>
+<td>集群切分轴：<code>m</code>（权重按集群复制）/ <code>n</code>（激活复制）/ <code>k</code>（partial 归约）</td>
+</tr>
+</tbody>
+</table>
+<div class="highlight"><pre><span></span><code><span class="c1"># 8 个逻辑 bank、16 B 字宽，通道化布局 τ=8，4 集群按 N 切</span>
+tensorcore<span class="w"> </span>gemm<span class="w"> </span>--m<span class="w"> </span><span class="m">128</span><span class="w"> </span>--n<span class="w"> </span><span class="m">2048</span><span class="w"> </span>--k<span class="w"> </span><span class="m">2048</span><span class="w"> </span>--height<span class="w"> </span><span class="m">32</span><span class="w"> </span>--width<span class="w"> </span><span class="m">32</span><span class="w"> </span><span class="se">\</span>
+<span class="w">    </span>--dram-channels<span class="w"> </span><span class="m">8</span><span class="w"> </span><span class="se">\</span>
+<span class="w">    </span>--sram-banks<span class="w"> </span><span class="m">8</span><span class="w"> </span>--sram-bank-width<span class="w"> </span><span class="m">16</span><span class="w"> </span>--layout<span class="w"> </span>channel:8<span class="w"> </span><span class="se">\</span>
+<span class="w">    </span>--clusters<span class="w"> </span><span class="m">4</span><span class="w"> </span>--split<span class="w"> </span>n
+</code></pre></div>
+<h2 id="-reduction-adder-trees-adder-fanin">归约 <code>--reduction</code> / <code>--adder-trees</code> / <code>--adder-fanin</code></h2>
+<p><code>--split k</code> 之后每个集群手里都有一份同形状的 partial <span class="arithmatex">\(C\)</span>，必须有人把它们加
+起来。加法树只放在 partial 相遇的那个边界上，<strong>不是每个集群各有一棵</strong>：集群只
+是把 partial 流进这个共享的合并单元，因此树的数量与集群数无关。</p>
+<table>
+<thead>
+<tr>
+<th>参数</th>
+<th>默认值</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>--reduction</code></td>
+<td><code>dram</code></td>
+<td><code>dram</code>（每份 partial 写回再读一次）或 <code>tree</code>（片上归约）</td>
+</tr>
+<tr>
+<td><code>--adder-trees</code></td>
+<td><code>1</code></td>
+<td>边界上的加法树数量 <span class="arithmatex">\(T_{trees}\)</span></td>
+</tr>
+<tr>
+<td><code>--adder-fanin</code></td>
+<td><code>2</code></td>
+<td>每棵树的输入端口数 <span class="arithmatex">\(f\)</span>；也可写成 <code>tree:4x8</code></td>
+</tr>
+</tbody>
+</table>
+<p>代价按级累加：第 <span class="arithmatex">\(k\)</span> 级要合并 <span class="arithmatex">\(c_k\)</span> 份 partial（<span class="arithmatex">\(c_0=P\)</span>，
+<span class="arithmatex">\(c_{k+1}=\lceil c_k/f\rceil\)</span>），每级需要 <span class="arithmatex">\(\lfloor c_k/f\rfloor\)</span> 次树操作，
+所以归约周期是</p>
+<p><span class="arithmatex">\(t_{reduce}=\sum_k \left\lceil \frac{M N \lfloor c_k/f \rfloor}{T_{trees}} \right\rceil\)</span></p>
+<p><span class="arithmatex">\(P=8\)</span> 的一棵两输入树是三级（4+2+1 次操作）；换成 4 输入树只要两级（2+1 次），
+宽 fan-in 省操作但加宽端口。片上树只有在 <span class="arithmatex">\(P+1\)</span> 份 partial 同时放得下时才可用，
+放不下会自动回退到 DRAM，并在报告的 <code>reduction note</code> 里说明原因。</p>
+<h2 id="-impl-family">实现选择 <code>--impl</code> 与 family 参数</h2>
+<p><code>--impl</code> 选<strong>大实现</strong>，其余参数按 family 生效（用错 family 会直接报错，见
+<a href="../implementations/">三种架构总览</a>）。</p>
+<table>
+<thead>
+<tr>
+<th>参数</th>
+<th>默认值</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>--impl</code></td>
+<td><code>systolic</code></td>
+<td><code>systolic</code>（脉动阵列）、<code>mxcore</code>（微缩放核）或 <code>outer</code>（广播式外积）</td>
+</tr>
+<tr>
+<td><code>--vector-size</code></td>
+<td><code>32</code></td>
+<td>MX 点积深度，等于一个 MX block</td>
+</tr>
+<tr>
+<td><code>--npe</code></td>
+<td><code>32</code></td>
+<td>MX 并行点积单元数，等于输出 tile 列宽</td>
+</tr>
+<tr>
+<td><code>--reuse</code></td>
+<td><code>64</code></td>
+<td>MX A 行复用因子，等于输出缓冲槽位数</td>
+</tr>
+<tr>
+<td><code>--pipe-regs</code></td>
+<td>MX <code>4</code> / outer <code>0</code></td>
+<td>MX 弹性流水线输入级数，或外积固定 MAC 结果延迟；outer 的 0 表示同拍结果</td>
+</tr>
+<tr>
+<td><code>--mx-format</code></td>
+<td>—</td>
+<td>MX 元素格式：<code>fp8</code>(E5M2) / <code>fp8alt</code>(E4M3) / <code>fp6</code>(E3M2) / <code>fp6alt</code>(E2M3) / <code>fp4</code>(E2M1)。这是<strong>格式</strong>参数，三族通用</td>
+</tr>
+<tr>
+<td><code>--block-size</code></td>
+<td><code>32</code></td>
+<td>共享一个 <code>E8M0</code> 缩放因子的元素个数。格式参数，三族通用</td>
+</tr>
+<tr>
+<td><code>--tcdm-bits</code></td>
+<td><code>512</code></td>
+<td>TCDM 总线宽度（仅 mxcore）</td>
+</tr>
+<tr>
+<td><code>--no-quantize</code></td>
+<td>关</td>
+<td>结果保留累加器格式，而不是按操作数格式写回。格式参数，三族通用</td>
+</tr>
+</tbody>
+</table>
+<p><code>--mx-format</code> / <code>--block-size</code> / <code>--no-quantize</code> 描述的是<strong>元素格式</strong>，不是架构，
+因此对三族都生效：脉动阵列和广播外积一样可以流式读取 fp4 操作数、按 block 计缩放
+字节。只有几何类参数才绑定 family——<code>--vector-size</code> 等属于 mxcore、<code>--dataflow</code> 等
+属于 systolic。</p>
+<div class="highlight"><pre><span></span><code><span class="c1"># MXCore 32x32，FP4 操作数，128 立方 GEMM</span>
+tensorcore<span class="w"> </span>gemm<span class="w"> </span>--impl<span class="w"> </span>mxcore<span class="w"> </span>--m<span class="w"> </span><span class="m">128</span><span class="w"> </span>--n<span class="w"> </span><span class="m">128</span><span class="w"> </span>--k<span class="w"> </span><span class="m">128</span><span class="w"> </span>--mx-format<span class="w"> </span>fp4
+
+<span class="c1"># 模板同样覆盖另一族</span>
+tensorcore<span class="w"> </span>gemm<span class="w"> </span>--preset<span class="w"> </span>mxcore-16x64<span class="w"> </span>--m<span class="w"> </span><span class="m">256</span><span class="w"> </span>--n<span class="w"> </span><span class="m">256</span><span class="w"> </span>--k<span class="w"> </span><span class="m">256</span>
+
+<span class="c1"># 广播外积：默认 32x32，可覆盖为 16x64 并指定 7 拍固定结果延迟</span>
+tensorcore<span class="w"> </span>gemm<span class="w"> </span>--preset<span class="w"> </span>outer-32x32<span class="w"> </span>--height<span class="w"> </span><span class="m">16</span><span class="w"> </span>--width<span class="w"> </span><span class="m">64</span><span class="w"> </span>--pipe-regs<span class="w"> </span><span class="m">7</span><span class="w"> </span><span class="se">\</span>
+<span class="w">    </span>--m<span class="w"> </span><span class="m">128</span><span class="w"> </span>--n<span class="w"> </span><span class="m">128</span><span class="w"> </span>--k<span class="w"> </span><span class="m">128</span>
+
+<span class="c1"># 格式与架构正交：脉动阵列、广播外积同样跑 MX 格式</span>
+tensorcore<span class="w"> </span>gemm<span class="w"> </span>--m<span class="w"> </span><span class="m">128</span><span class="w"> </span>--n<span class="w"> </span><span class="m">128</span><span class="w"> </span>--k<span class="w"> </span><span class="m">128</span><span class="w"> </span>--datapath<span class="w"> </span>fp4-e2m1
+tensorcore<span class="w"> </span>gemm<span class="w"> </span>--impl<span class="w"> </span>outer<span class="w"> </span>--m<span class="w"> </span><span class="m">128</span><span class="w"> </span>--n<span class="w"> </span><span class="m">128</span><span class="w"> </span>--k<span class="w"> </span><span class="m">128</span><span class="w"> </span>--mx-format<span class="w"> </span>fp4
+</code></pre></div>
+<p>外积的发射公式与广播扇出见<a href="../outer/">广播外积</a>，三族周期公式的差异见
+<a href="../implementations/">三种架构总览</a>。</p>
+<h2 id="-datapath">数据通路 <code>--datapath</code></h2>
+<p>激活、权重、累加器三者的元素类型<strong>相互独立</strong>，因此可以表达混合精度。命名变体覆盖
+常见场景，<code>a:w:c</code> 形式可完全自定义：</p>
+<table>
+<thead>
+<tr>
+<th>写法</th>
+<th>激活</th>
+<th>权重</th>
+<th>累加器</th>
+<th>典型用途</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>fp32</code></td>
+<td>fp32</td>
+<td>fp32</td>
+<td>fp32</td>
+<td>基准</td>
+</tr>
+<tr>
+<td><code>fp16</code></td>
+<td>fp16</td>
+<td>fp16</td>
+<td>fp32</td>
+<td>通用训练/推理</td>
+</tr>
+<tr>
+<td><code>int8</code></td>
+<td>int8</td>
+<td>int8</td>
+<td>int32</td>
+<td>全整数量化</td>
+</tr>
+<tr>
+<td><code>fp16xint4</code></td>
+<td>fp16</td>
+<td>int4</td>
+<td>fp32</td>
+<td><strong>量化 LLM decode</strong>（权重 4bit）</td>
+</tr>
+<tr>
+<td><code>int8xint4</code></td>
+<td>int8</td>
+<td>int4</td>
+<td>int32</td>
+<td>W4A8 量化</td>
+</tr>
+<tr>
+<td><code>fp4-e2m1</code></td>
+<td>fp4</td>
+<td>fp4</td>
+<td>fp32</td>
+<td>MX W4A4（等价于 <code>fp4-e2m1:fp4-e2m1:fp32</code>）</td>
+</tr>
+<tr>
+<td><code>bf16:int4:fp32</code></td>
+<td>bf16</td>
+<td>int4</td>
+<td>fp32</td>
+<td>自定义（<code>a:w:c</code> 三部分独立）</td>
+</tr>
+</tbody>
+</table>
+<p>元素类型关键字：<code>fp32</code>、<code>fp16</code>、<code>bf16</code>、<code>int32</code>、<code>int8</code>、<code>int4</code>（可缩写为
+<code>f32</code>/<code>f16</code>/<code>i32</code>/<code>i8</code>/<code>i4</code>），以及 MX 格式 <code>fp8</code>(<code>fp8-e5m2</code>)、<code>fp8alt</code>
+(<code>fp8-e4m3</code>)、<code>fp6</code>(<code>fp6-e3m2</code>)、<code>fp6alt</code>(<code>fp6-e2m3</code>)、<code>fp4</code>(<code>fp4-e2m1</code>)。自定义
+格式支持 <code>x</code>、<code>-</code>、<code>:</code> 三种分隔符，例如 <code>fp16xint4xfp32</code>、<code>fp16-int4-fp32</code>、
+<code>fp16:int4:fp32</code> 等价；MX 名字本身带 <code>-</code>，因此三段式请用 <code>:</code>，如
+<code>fp4-e2m1:fp8-e5m2:fp32</code>。</p>
+<p>时序模型按<strong>位</strong>计算 cache line 占用：int4 权重每元素仅 4 bit，一条 64 B line
+可装 128 个权重元素，显著降低 DRAM 流量。MX 格式另加每 block（默认 32 个元素）
+一个 <code>E8M0</code> 缩放字节；FP4 两元素挤一字节，FP6 不整除字节通道、按每元素 1 字节
+占位。输出默认为累加器宽度，操作数是 MX 格式时按操作数格式量化写回
+（<code>--no-quantize</code> 可关掉）。</p>
+<p><code>gemm</code> 的 <code>--m</code> 就是 decode 的 token 数：模板可以带一个默认 token 数
+（<code>llm-mtp-decode</code> 为 4），此时 <code>--m</code> 可省略，显式给出则以 <code>--m</code> 为准。</p>
+<h2 id="_3">示例</h2>
+<div class="highlight"><pre><span></span><code><span class="c1"># 基础 GEMM</span>
+tensorcore<span class="w"> </span>gemm<span class="w"> </span>--m<span class="w"> </span><span class="m">1024</span><span class="w"> </span>--n<span class="w"> </span><span class="m">1024</span><span class="w"> </span>--k<span class="w"> </span><span class="m">1024</span>
+
+<span class="c1"># LLM decode（ws-os）</span>
+tensorcore<span class="w"> </span>gemm<span class="w"> </span>--preset<span class="w"> </span>llm-decode<span class="w"> </span>--m<span class="w"> </span><span class="m">1</span><span class="w"> </span>--n<span class="w"> </span><span class="m">4096</span><span class="w"> </span>--k<span class="w"> </span><span class="m">4096</span>
+
+<span class="c1"># MTP decode：token 数默认为 4，可用 --m 覆盖</span>
+tensorcore<span class="w"> </span>gemm<span class="w"> </span>--preset<span class="w"> </span>llm-mtp-decode<span class="w"> </span>--n<span class="w"> </span><span class="m">4096</span><span class="w"> </span>--k<span class="w"> </span><span class="m">4096</span>
+tensorcore<span class="w"> </span>gemm<span class="w"> </span>--preset<span class="w"> </span>llm-mtp-decode<span class="w"> </span>--m<span class="w"> </span><span class="m">8</span><span class="w"> </span>--n<span class="w"> </span><span class="m">4096</span><span class="w"> </span>--k<span class="w"> </span><span class="m">4096</span>
+
+<span class="c1"># 覆盖模板参数：32x8 阵列、512KiB、混合数据流</span>
+tensorcore<span class="w"> </span>gemm<span class="w"> </span>--preset<span class="w"> </span>scale-ws<span class="w"> </span><span class="se">\</span>
+<span class="w">    </span>--height<span class="w"> </span><span class="m">32</span><span class="w"> </span>--width<span class="w"> </span><span class="m">8</span><span class="w"> </span>--sram-kb<span class="w"> </span><span class="m">512</span><span class="w"> </span>--dataflow<span class="w"> </span>ws-os<span class="w"> </span><span class="se">\</span>
+<span class="w">    </span>--m<span class="w"> </span><span class="m">512</span><span class="w"> </span>--n<span class="w"> </span><span class="m">512</span><span class="w"> </span>--k<span class="w"> </span><span class="m">512</span>
+
+<span class="c1"># 混合精度：fp16 激活 × int4 权重 → f32 累加器（量化 LLM decode）</span>
+tensorcore<span class="w"> </span>gemm<span class="w"> </span>--preset<span class="w"> </span>llm-decode<span class="w"> </span>--datapath<span class="w"> </span>fp16xint4<span class="w"> </span><span class="se">\</span>
+<span class="w">    </span>--m<span class="w"> </span><span class="m">1</span><span class="w"> </span>--n<span class="w"> </span><span class="m">4096</span><span class="w"> </span>--k<span class="w"> </span><span class="m">4096</span>
+
+<span class="c1"># 完全自定义数据通路：bf16 激活、int4 权重、fp32 累加器</span>
+tensorcore<span class="w"> </span>gemm<span class="w"> </span>--datapath<span class="w"> </span>bf16:int4:fp32<span class="w"> </span>--m<span class="w"> </span><span class="m">128</span><span class="w"> </span>--n<span class="w"> </span><span class="m">128</span><span class="w"> </span>--k<span class="w"> </span><span class="m">128</span>
+
+<span class="c1"># 卷积：56x56x64，3x3 卷积核，64 个输出通道</span>
+tensorcore<span class="w"> </span>conv<span class="w"> </span>--h<span class="w"> </span><span class="m">56</span><span class="w"> </span>--w<span class="w"> </span><span class="m">56</span><span class="w"> </span>--c<span class="w"> </span><span class="m">64</span><span class="w"> </span>--k<span class="w"> </span><span class="m">64</span><span class="w"> </span>--r<span class="w"> </span><span class="m">3</span><span class="w"> </span>--s<span class="w"> </span><span class="m">3</span>
+
+<span class="c1"># 使用 .cfg 配置（INI）</span>
+tensorcore<span class="w"> </span>gemm<span class="w"> </span>--scale-config<span class="w"> </span>configs/scale_example.cfg<span class="w"> </span>--m<span class="w"> </span><span class="m">1</span><span class="w"> </span>--n<span class="w"> </span><span class="m">1024</span><span class="w"> </span>--k<span class="w"> </span><span class="m">1024</span>
+
+<span class="c1"># JSON 结果（便于脚本处理）</span>
+tensorcore<span class="w"> </span>gemm<span class="w"> </span>--preset<span class="w"> </span>llm-decode<span class="w"> </span>--m<span class="w"> </span><span class="m">1</span><span class="w"> </span>--n<span class="w"> </span><span class="m">1024</span><span class="w"> </span>--k<span class="w"> </span><span class="m">1024</span><span class="w"> </span>--json
+</code></pre></div>
+<h2 id="gemv-batch-weights">批量 GEMV <code>--batch</code> / <code>--weights</code></h2>
+<p><code>--batch B</code> 把同一个 GEMM 形状连跑 <code>B</code> 次，<code>--weights</code> 决定这 <code>B</code> 次之间权重怎么来：</p>
+<table>
+<thead>
+<tr>
+<th>参数</th>
+<th>默认值</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>--batch</code></td>
+<td><code>1</code></td>
+<td>批次数量</td>
+</tr>
+<tr>
+<td><code>--weights</code></td>
+<td><code>shared</code></td>
+<td><code>shared</code>：<code>B</code> 批共用一份权重（token 批 / MTP）；<code>per-batch</code>：每批一份（grouped GEMM，例如 MoE 的多个专家）</td>
+</tr>
+</tbody>
+</table>
+<div class="highlight"><pre><span></span><code><span class="c1"># 4 个 token 过同一份权重</span>
+tensorcore<span class="w"> </span>gemm<span class="w"> </span>--preset<span class="w"> </span>llm-decode<span class="w"> </span>--m<span class="w"> </span><span class="m">1</span><span class="w"> </span>--n<span class="w"> </span><span class="m">4096</span><span class="w"> </span>--k<span class="w"> </span><span class="m">4096</span><span class="w"> </span>--batch<span class="w"> </span><span class="m">4</span>
+
+<span class="c1"># 4 组各自的权重</span>
+tensorcore<span class="w"> </span>gemm<span class="w"> </span>--preset<span class="w"> </span>llm-decode<span class="w"> </span>--m<span class="w"> </span><span class="m">1</span><span class="w"> </span>--n<span class="w"> </span><span class="m">4096</span><span class="w"> </span>--k<span class="w"> </span><span class="m">4096</span><span class="w"> </span>--batch<span class="w"> </span><span class="m">4</span><span class="w"> </span>--weights<span class="w"> </span>per-batch
+</code></pre></div>
+<p><code>--batch B</code> 与 <code>--m B</code> 不是一回事：<code>--m B</code> 是一次 GEMM 的 <code>B</code> 行输出，权重 tile 在
+同一次 GEMM 里天然被复用；<code>--batch B</code> 是 <code>B</code> 次独立 GEMM、周期逐次累加，权重能不能
+复用取决于它上一批结束后<strong>是否还留在片上</strong>。</p>
+<p>引擎在批次之间不重建：片上缓冲、钉在阵列里的行、DRAM 后端及其累计周期全部延续，
+只有单次 GEMM 的记账（输出集合、流量计数、bank 峰值）重置。于是：</p>
+<ul>
+<li><code>shared</code> 的收益取决于权重装不装得下：装得下时第 2 批起几乎不读 DRAM
+  （1024×1024 fp32 权重 + 足够大的缓冲下，每批周期会从 176 k 掉到 36 k）；装不下时
+  每批都要重新流一遍，结果与 <code>per-batch</code> 相同。</li>
+<li><code>per-batch</code> 每批都会清掉阵列里钉住的行，每批都是冷启动。</li>
+<li>MX 与外积是解析 tile 循环、没有跨批缓存，<code>shared</code> 在它们身上不省流量，报告会注明。</li>
+</ul>
+<p>报告逐批给出 cycles / compute / stall / GOPS / DRAM 字节，再给合计与每批周期的最小、
+最大值；<code>--json</code> 另外输出 <code>batches</code>、<code>share_weights</code>、<code>per_batch[]</code> 与 <code>totals</code>。</p>
+<h2 id="topology">topology：多层工作负载</h2>
+<p><code>topology</code> 子命令读取一份 CSV，每行一层 GEMM，共享同一套架构参数：</p>
+<div class="highlight"><pre><span></span><code>layer,m,n,k
+fc1,512,512,512
+fc2,512,512,512
+projection,1,1024,1024
+</code></pre></div>
+<ul>
+<li>表头可省略；空行与 <code>#</code> 注释被忽略；</li>
+<li>维度列必须是正整数，可选第 5 列 <code>N:M</code> 稀疏度（当前仅解析，不改变计算量）。</li>
+</ul>
+<div class="highlight"><pre><span></span><code>tensorcore<span class="w"> </span>topology<span class="w"> </span>--preset<span class="w"> </span>llm-decode<span class="w"> </span>--file<span class="w"> </span>configs/topology_example.csv
+</code></pre></div>
+<p>输出每层的周期/时间/GOPS，以及总周期、总 MAC、DRAM 流量与整体利用率。</p>
+<div class="d2"><div class="d2-light"><svg style="max-width:486px;" data-d2-version="v0.12.0" preserveAspectRatio="xMinYMin meet" viewBox="0 0 486 166" role="img" aria-label="Diagram"><svg class="d2-bf5b919babad4534a65df4bd41ccd5d2 d2-svg" width="486" height="166" viewBox="-21 -21 486 166"><rect x="-21" y="-21" width="486" height="166" fill="#FFFFFF" class=" fill-N7" stroke-width="0" /><style>.d2-bf5b919babad4534a65df4bd41ccd5d2 .text{font-family:d2-bf5b919babad4534a65df4bd41ccd5d2-font-regular}@font-face{font-family:d2-bf5b919babad4534a65df4bd41ccd5d2-font-regular;src:url(data:font/woff2;base64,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)}.d2-bf5b919babad4534a65df4bd41ccd5d2 .text-bold{font-family:d2-bf5b919babad4534a65df4bd41ccd5d2-font-bold}@font-face{font-family:d2-bf5b919babad4534a65df4bd41ccd5d2-font-bold;src:url(data:font/woff2;base64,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)}.shape{shape-rendering:geometricPrecision;stroke-linejoin:round}.connection{stroke-linecap:round;stroke-linejoin:round}.d2-bf5b919babad4534a65df4bd41ccd5d2 .fill-N1{fill:#0A0F25}.d2-bf5b919babad4534a65df4bd41ccd5d2 .fill-N7{fill:#FFFFFF}.d2-bf5b919babad4534a65df4bd41ccd5d2 .fill-B4{fill:#87BFF3}.d2-bf5b919babad4534a65df4bd41ccd5d2 .fill-B5{fill:#BCDDFB}.d2-bf5b919babad4534a65df4bd41ccd5d2 .stroke-B1{stroke:#000536}.d2-bf5b919babad4534a65df4bd41ccd5d2 .stroke-B2{stroke:#0F66B7}.appendix text.text{fill:#0A0F25}</style><g class="cm93cw=="><g class="shape"><rect x="0" y="0" width="444" height="124" rx="10" stroke="#000536" fill="#87BFF3" class=" stroke-B1 fill-B4" style="stroke-width:1;stroke-opacity:0.3;" /></g><text x="222" y="33" fill="#0A0F25" class="text fill-N1" style="text-anchor:middle;font-size:28px">topology.csv</text></g><g class="cm93cy5mYzE="><g class="shape"><rect x="18" y="46" width="124" height="60" rx="6" stroke="#000536" fill="#BCDDFB" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="80" y="73.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px"><tspan x="80" dy="0">fc1</tspan><tspan x="80" dy="18.5">512×512×512</tspan></text></g><g class="cm93cy5mYzI="><g class="shape"><rect x="160" y="46" width="124" height="60" rx="6" stroke="#000536" fill="#BCDDFB" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="222" y="73.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px"><tspan x="222" dy="0">fc2</tspan><tspan x="222" dy="18.5">512×512×512</tspan></text></g><g class="cm93cy5wcm9q"><g class="shape"><rect x="302" y="46" width="124" height="60" rx="6" stroke="#000536" fill="#BCDDFB" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="364" y="73.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px"><tspan x="364" dy="0">projection</tspan><tspan x="364" dy="18.5">1×1024×1024</tspan></text></g></svg></svg></div><div class="d2-dark"><svg style="max-width:486px;" data-d2-version="v0.12.0" preserveAspectRatio="xMinYMin meet" viewBox="0 0 486 166" role="img" aria-label="Diagram"><svg class="d2-ca26f0fbb7f3410db350e079994723ce d2-svg" width="486" height="166" viewBox="-21 -21 486 166"><rect x="-21" y="-21" width="486" height="166" fill="#1E1E2E" class=" fill-N7" stroke-width="0" /><style>.d2-ca26f0fbb7f3410db350e079994723ce .text{font-family:d2-ca26f0fbb7f3410db350e079994723ce-font-regular}@font-face{font-family:d2-ca26f0fbb7f3410db350e079994723ce-font-regular;src:url(data:font/woff2;base64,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)}.d2-ca26f0fbb7f3410db350e079994723ce .text-bold{font-family:d2-ca26f0fbb7f3410db350e079994723ce-font-bold}@font-face{font-family:d2-ca26f0fbb7f3410db350e079994723ce-font-bold;src:url(data:font/woff2;base64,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)}.shape{shape-rendering:geometricPrecision;stroke-linejoin:round}.connection{stroke-linecap:round;stroke-linejoin:round}.d2-ca26f0fbb7f3410db350e079994723ce .fill-N1{fill:#CDD6F4}.d2-ca26f0fbb7f3410db350e079994723ce .fill-N7{fill:#1E1E2E}.d2-ca26f0fbb7f3410db350e079994723ce .fill-B4{fill:#585B70}.d2-ca26f0fbb7f3410db350e079994723ce .fill-B5{fill:#45475A}.d2-ca26f0fbb7f3410db350e079994723ce .stroke-B1{stroke:#CBA6f7}.d2-ca26f0fbb7f3410db350e079994723ce .stroke-B2{stroke:#CBA6f7}.appendix text.text{fill:#CDD6F4}</style><g class="cm93cw=="><g class="shape"><rect x="0" y="0" width="444" height="124" rx="10" stroke="#CBA6f7" fill="#585B70" class=" stroke-B1 fill-B4" style="stroke-width:1;stroke-opacity:0.3;" /></g><text x="222" y="33" fill="#CDD6F4" class="text fill-N1" style="text-anchor:middle;font-size:28px">topology.csv</text></g><g class="cm93cy5mYzE="><g class="shape"><rect x="18" y="46" width="124" height="60" rx="6" stroke="#CBA6f7" fill="#45475A" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="80" y="73.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px"><tspan x="80" dy="0">fc1</tspan><tspan x="80" dy="18.5">512×512×512</tspan></text></g><g class="cm93cy5mYzI="><g class="shape"><rect x="160" y="46" width="124" height="60" rx="6" stroke="#CBA6f7" fill="#45475A" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="222" y="73.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px"><tspan x="222" dy="0">fc2</tspan><tspan x="222" dy="18.5">512×512×512</tspan></text></g><g class="cm93cy5wcm9q"><g class="shape"><rect x="302" y="46" width="124" height="60" rx="6" stroke="#CBA6f7" fill="#45475A" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="364" y="73.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px"><tspan x="364" dy="0">projection</tspan><tspan x="364" dy="18.5">1×1024×1024</tspan></text></g></svg></svg></div></div>
+<p>经过 <code>topology</code> 子命令后，每层使用同一份架构参数独立仿真，再把计数相加：</p>
+<div class="d2"><div class="d2-light"><svg style="max-width:592px;" data-d2-version="v0.12.0" preserveAspectRatio="xMinYMin meet" viewBox="0 0 592 638" role="img" aria-label="Diagram"><svg class="d2-89a9b9fb815f4dce9117135db9734e92 d2-svg" width="592" height="638" viewBox="-165 17 592 638"><rect x="-165" y="17" width="592" height="638" fill="#FFFFFF" class=" fill-N7" stroke-width="0" /><style>.d2-89a9b9fb815f4dce9117135db9734e92 .text{font-family:d2-89a9b9fb815f4dce9117135db9734e92-font-regular}@font-face{font-family:d2-89a9b9fb815f4dce9117135db9734e92-font-regular;src:url(data:font/woff2;base64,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)}.d2-89a9b9fb815f4dce9117135db9734e92 .text-bold{font-family:d2-89a9b9fb815f4dce9117135db9734e92-font-bold}@font-face{font-family:d2-89a9b9fb815f4dce9117135db9734e92-font-bold;src:url(data:font/woff2;base64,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)}.shape{shape-rendering:geometricPrecision;stroke-linejoin:round}.connection{stroke-linecap:round;stroke-linejoin:round}.d2-89a9b9fb815f4dce9117135db9734e92 .fill-N1{fill:#0A0F25}.d2-89a9b9fb815f4dce9117135db9734e92 .fill-N7{fill:#FFFFFF}.d2-89a9b9fb815f4dce9117135db9734e92 .fill-B1{fill:#000536}.d2-89a9b9fb815f4dce9117135db9734e92 .fill-B4{fill:#87BFF3}.d2-89a9b9fb815f4dce9117135db9734e92 .fill-B5{fill:#BCDDFB}.d2-89a9b9fb815f4dce9117135db9734e92 .stroke-B1{stroke:#000536}.d2-89a9b9fb815f4dce9117135db9734e92 .stroke-B2{stroke:#0F66B7}.appendix text.text{fill:#0A0F25}</style><g class="dG9wbw=="><g class="shape"><rect x="19" y="38" width="368" height="164" rx="10" stroke="#000536" fill="#87BFF3" class=" stroke-B1 fill-B4" style="stroke-width:1;stroke-opacity:0.3;" /></g><text x="203" y="71" fill="#0A0F25" class="text fill-N1" style="text-anchor:middle;font-size:28px">拓扑层</text></g><g class="cnVucw=="><g class="shape"><rect x="0" y="254" width="406" height="164" rx="10" stroke="#000536" fill="#87BFF3" class=" stroke-B1 fill-B4" style="stroke-width:1;stroke-opacity:0.3;" /></g><text x="-75" y="346" fill="#0A0F25" class="text fill-N1" style="text-anchor:middle;font-size:28px">逐层仿真</text></g><g class="YWdn"><g class="shape"><rect x="29" y="470" width="349" height="164" rx="10" stroke="#0d9488" fill="transparent" style="stroke-width:1;" /></g><text x="203.5" y="503" fill="#0A0F25" class="text fill-N1" style="text-anchor:middle;font-size:28px">汇总</text></g><g class="dG9wby5sMQ=="><g class="shape"><rect x="203" y="98" width="52" height="44" rx="6" stroke="#000536" fill="#BCDDFB" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="229" y="125.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">fc1</text></g><g class="dG9wby5sMg=="><g class="shape"><rect x="275" y="98" width="52" height="44" rx="6" stroke="#000536" fill="#BCDDFB" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="301" y="125.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">fc2</text></g><g class="dG9wby5sMw=="><g class="shape"><rect x="79" y="98" width="104" height="44" rx="6" stroke="#000536" fill="#BCDDFB" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="131" y="125.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">projection</text></g><g class="cnVucy5yMQ=="><g class="shape"><rect x="162" y="314" width="82" height="44" rx="6" stroke="#000536" fill="#BCDDFB" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="203" y="341.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">仿真 1</text></g><g class="cnVucy5yMg=="><g class="shape"><rect x="264" y="314" width="82" height="44" rx="6" stroke="#000536" fill="#BCDDFB" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="305" y="341.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">仿真 2</text></g><g class="cnVucy5yMw=="><g class="shape"><rect x="60" y="314" width="82" height="44" rx="6" stroke="#000536" fill="#BCDDFB" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="101" y="341.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">仿真 3</text></g><g class="YWdnLnQ="><g class="shape"><rect x="89" y="530" width="229" height="44" rx="6" stroke="#000536" fill="#BCDDFB" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="203.5" y="557.5" fill="#0A0F25" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">总周期 / 总 MAC / 总流量</text></g><g class="KHRvcG8ubDEgLSZndDsgcnVucy5yMSlbMF0="><marker id="mk-3776533494-1bs1sx6_" markerWidth="10" markerHeight="12" refX="7.75" refY="6" viewBox="0 0 10 12" orient="auto" markerUnits="userSpaceOnUse"><polygon points="0,0 10,6 0,12" fill="#000536" class="connection fill-B1" stroke-width="1.5" /></marker><path d="M 216 143.5 L 216 311" stroke="#000536" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-3776533494-1bs1sx6_)" mask="url(#d2-89a9b9fb815f4dce9117135db9734e92)" /></g><g class="KHRvcG8ubDIgLSZndDsgcnVucy5yMilbMF0="><path d="M 303 143.5 L 303 311" stroke="#000536" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-3776533494-1bs1sx6_)" mask="url(#d2-89a9b9fb815f4dce9117135db9734e92)" /></g><g class="KHRvcG8ubDMgLSZndDsgcnVucy5yMylbMF0="><path d="M 116 143.5 L 116 311" stroke="#000536" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-3776533494-1bs1sx6_)" mask="url(#d2-89a9b9fb815f4dce9117135db9734e92)" /></g><g class="KHJ1bnMucjEgLSZndDsgYWdnKVswXQ=="><path d="M 203 359.5 L 203 467.25" stroke="#000536" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-3776533494-1bs1sx6_)" mask="url(#d2-89a9b9fb815f4dce9117135db9734e92)" /></g><g class="KHJ1bnMucjIgLSZndDsgYWdnKVswXQ=="><path d="M 305 359.5 L 305 467.25" stroke="#000536" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-3776533494-1bs1sx6_)" mask="url(#d2-89a9b9fb815f4dce9117135db9734e92)" /></g><g class="KHJ1bnMucjMgLSZndDsgYWdnKVswXQ=="><path d="M 101 359.5 L 101 467.25" stroke="#000536" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-3776533494-1bs1sx6_)" mask="url(#d2-89a9b9fb815f4dce9117135db9734e92)" /></g><mask id="d2-89a9b9fb815f4dce9117135db9734e92" maskUnits="userSpaceOnUse" x="-165" y="17" width="592" height="638"><rect x="-165" y="17" width="592" height="638" fill="white" /></mask></svg></svg></div><div class="d2-dark"><svg style="max-width:592px;" data-d2-version="v0.12.0" preserveAspectRatio="xMinYMin meet" viewBox="0 0 592 638" role="img" aria-label="Diagram"><svg class="d2-841e29f0156646f5bf2658acdcd593ef d2-svg" width="592" height="638" viewBox="-165 17 592 638"><rect x="-165" y="17" width="592" height="638" fill="#1E1E2E" class=" fill-N7" stroke-width="0" /><style>.d2-841e29f0156646f5bf2658acdcd593ef .text{font-family:d2-841e29f0156646f5bf2658acdcd593ef-font-regular}@font-face{font-family:d2-841e29f0156646f5bf2658acdcd593ef-font-regular;src:url(data:font/woff2;base64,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)}.d2-841e29f0156646f5bf2658acdcd593ef .text-bold{font-family:d2-841e29f0156646f5bf2658acdcd593ef-font-bold}@font-face{font-family:d2-841e29f0156646f5bf2658acdcd593ef-font-bold;src:url(data:font/woff2;base64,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)}.shape{shape-rendering:geometricPrecision;stroke-linejoin:round}.connection{stroke-linecap:round;stroke-linejoin:round}.d2-841e29f0156646f5bf2658acdcd593ef .fill-N1{fill:#CDD6F4}.d2-841e29f0156646f5bf2658acdcd593ef .fill-N7{fill:#1E1E2E}.d2-841e29f0156646f5bf2658acdcd593ef .fill-B1{fill:#CBA6f7}.d2-841e29f0156646f5bf2658acdcd593ef .fill-B4{fill:#585B70}.d2-841e29f0156646f5bf2658acdcd593ef .fill-B5{fill:#45475A}.d2-841e29f0156646f5bf2658acdcd593ef .stroke-B1{stroke:#CBA6f7}.d2-841e29f0156646f5bf2658acdcd593ef .stroke-B2{stroke:#CBA6f7}.appendix text.text{fill:#CDD6F4}</style><g class="dG9wbw=="><g class="shape"><rect x="19" y="38" width="368" height="164" rx="10" stroke="#CBA6f7" fill="#585B70" class=" stroke-B1 fill-B4" style="stroke-width:1;stroke-opacity:0.3;" /></g><text x="203" y="71" fill="#CDD6F4" class="text fill-N1" style="text-anchor:middle;font-size:28px">拓扑层</text></g><g class="cnVucw=="><g class="shape"><rect x="0" y="254" width="406" height="164" rx="10" stroke="#CBA6f7" fill="#585B70" class=" stroke-B1 fill-B4" style="stroke-width:1;stroke-opacity:0.3;" /></g><text x="-75" y="346" fill="#CDD6F4" class="text fill-N1" style="text-anchor:middle;font-size:28px">逐层仿真</text></g><g class="YWdn"><g class="shape"><rect x="29" y="470" width="349" height="164" rx="10" stroke="#0d9488" fill="transparent" style="stroke-width:1;" /></g><text x="203.5" y="503" fill="#CDD6F4" class="text fill-N1" style="text-anchor:middle;font-size:28px">汇总</text></g><g class="dG9wby5sMQ=="><g class="shape"><rect x="203" y="98" width="52" height="44" rx="6" stroke="#CBA6f7" fill="#45475A" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="229" y="125.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">fc1</text></g><g class="dG9wby5sMg=="><g class="shape"><rect x="275" y="98" width="52" height="44" rx="6" stroke="#CBA6f7" fill="#45475A" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="301" y="125.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">fc2</text></g><g class="dG9wby5sMw=="><g class="shape"><rect x="79" y="98" width="104" height="44" rx="6" stroke="#CBA6f7" fill="#45475A" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="131" y="125.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">projection</text></g><g class="cnVucy5yMQ=="><g class="shape"><rect x="162" y="314" width="82" height="44" rx="6" stroke="#CBA6f7" fill="#45475A" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="203" y="341.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">仿真 1</text></g><g class="cnVucy5yMg=="><g class="shape"><rect x="264" y="314" width="82" height="44" rx="6" stroke="#CBA6f7" fill="#45475A" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="305" y="341.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">仿真 2</text></g><g class="cnVucy5yMw=="><g class="shape"><rect x="60" y="314" width="82" height="44" rx="6" stroke="#CBA6f7" fill="#45475A" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="101" y="341.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">仿真 3</text></g><g class="YWdnLnQ="><g class="shape"><rect x="89" y="530" width="229" height="44" rx="6" stroke="#CBA6f7" fill="#45475A" class=" stroke-B1 fill-B5" style="stroke-width:1.5;" /></g><text x="203.5" y="557.5" fill="#CDD6F4" class="text-bold fill-N1" style="text-anchor:middle;font-size:16px">总周期 / 总 MAC / 总流量</text></g><g class="KHRvcG8ubDEgLSZndDsgcnVucy5yMSlbMF0="><marker id="mk-3533831013-1bs1sx6_" markerWidth="10" markerHeight="12" refX="7.75" refY="6" viewBox="0 0 10 12" orient="auto" markerUnits="userSpaceOnUse"><polygon points="0,0 10,6 0,12" fill="#CBA6f7" class="connection fill-B1" stroke-width="1.5" /></marker><path d="M 216 143.5 L 216 311" stroke="#CBA6f7" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-3533831013-1bs1sx6_)" mask="url(#d2-841e29f0156646f5bf2658acdcd593ef)" /></g><g class="KHRvcG8ubDIgLSZndDsgcnVucy5yMilbMF0="><path d="M 303 143.5 L 303 311" stroke="#CBA6f7" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-3533831013-1bs1sx6_)" mask="url(#d2-841e29f0156646f5bf2658acdcd593ef)" /></g><g class="KHRvcG8ubDMgLSZndDsgcnVucy5yMylbMF0="><path d="M 116 143.5 L 116 311" stroke="#CBA6f7" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-3533831013-1bs1sx6_)" mask="url(#d2-841e29f0156646f5bf2658acdcd593ef)" /></g><g class="KHJ1bnMucjEgLSZndDsgYWdnKVswXQ=="><path d="M 203 359.5 L 203 467.25" stroke="#CBA6f7" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-3533831013-1bs1sx6_)" mask="url(#d2-841e29f0156646f5bf2658acdcd593ef)" /></g><g class="KHJ1bnMucjIgLSZndDsgYWdnKVswXQ=="><path d="M 305 359.5 L 305 467.25" stroke="#CBA6f7" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-3533831013-1bs1sx6_)" mask="url(#d2-841e29f0156646f5bf2658acdcd593ef)" /></g><g class="KHJ1bnMucjMgLSZndDsgYWdnKVswXQ=="><path d="M 101 359.5 L 101 467.25" stroke="#CBA6f7" fill="none" class="connection stroke-B1" style="stroke-width:1.5;" marker-end="url(#mk-3533831013-1bs1sx6_)" mask="url(#d2-841e29f0156646f5bf2658acdcd593ef)" /></g><mask id="d2-841e29f0156646f5bf2658acdcd593ef" maskUnits="userSpaceOnUse" x="-165" y="17" width="592" height="638"><rect x="-165" y="17" width="592" height="638" fill="white" /></mask></svg></svg></div></div>
+<h2 id="cfg">.cfg 配置兼容</h2>
+<p><code>--scale-config</code> 直接读取 <code>.cfg</code>，识别以下键（其余键忽略）：</p>
+<table>
+<thead>
+<tr>
+<th>段</th>
+<th>键</th>
+<th>作用</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>[general]</code></td>
+<td><code>run_name</code></td>
+<td>运行名（仅展示）</td>
+</tr>
+<tr>
+<td><code>[architecture_presets]</code></td>
+<td><code>ArrayHeight</code> / <code>ArrayWidth</code></td>
+<td>阵列尺寸</td>
+</tr>
+<tr>
+<td><code>[architecture_presets]</code></td>
+<td><code>ifmapsramszkB</code> / <code>filtersramszkB</code></td>
+<td>求和后作为单一 SRAM 容量</td>
+</tr>
+<tr>
+<td><code>[architecture_presets]</code></td>
+<td><code>Dataflow</code></td>
+<td><code>ws</code> / <code>os</code> / <code>is</code> / <code>ws-os</code></td>
+</tr>
+<tr>
+<td><code>[architecture_presets]</code></td>
+<td><code>Bandwidth</code></td>
+<td><code>InterfaceBandwidth = USER</code> 时的带宽</td>
+</tr>
+<tr>
+<td><code>[run_presets]</code></td>
+<td><code>UseRamulatorTrace</code></td>
+<td>本工具始终使用 Ramulator，仅记录</td>
+</tr>
+</tbody>
+</table>
+<p><code>--scale-config</code> 与 <code>--preset</code> 互斥；显式参数仍然优先。</p>
+<h2 id="json">JSON 字段</h2>
+<div class="highlight"><pre><span></span><code>m, n, k                 问题规模
+array_height/width      阵列尺寸
+dataflow                数据流
+folds                   fold 数（阵列尺寸的输出块）
+macs, ops               MAC / 运算数
+compute_cycles          计算周期（demand 矩阵行数 − 1，SCALE-Sim 口径）
+stall_cycles            访存停顿周期
+sram_cycles             bank 冲突多出来的周期
+layout_conversion_bytes 通道化布局的一次性搬运字节数
+layout_conversion_cycles 搬运周期（计入总量）
+total_cycles            compute + stall + sram + layout 转换
+total_time_ns           总时间（由 tCK 换算）
+clusters, split         集群数与切分轴
+sram_banks, sram_bank_width_b, layout  并行结构参数快照
+dram_read_bytes/requests
+dram_write_bytes/requests
+dram_channels           通道数（= controllers 列表长度）
+dram_interleave_bits    交错粒度
+dram_channel_read_bytes 每通道读字节（按地址位反推，可验证布局是否喂均匀）
+dram_channel_write_bytes 每通道写字节
+sram_ifmap_reads        ifmap SRAM 读次数
+sram_filter_reads       filter SRAM 读次数
+sram_ofmap_writes       ofmap SRAM 写次数
+sram_hits, sram_misses  SRAM 行命中 / 缺失
+sram_conflicted_rows    发生 bank 冲突的拍数
+sram_peak_bank_load     单拍内最忙 bank 的请求数
+mapping_efficiency      映射效率（逐 fold 平均）
+compute_utilization     计算利用率（逐 fold 平均）
+overall_utilization     整体利用率 MACs/(总周期·PE 数)
+bandwidth_utilization   带宽利用率
+achieved_gops           等效吞吐（GOPS）
+</code></pre></div>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  回到页面顶部
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["navigation.sections", "navigation.top", "content.code.copy"], "search": "../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "\u5df2\u590d\u5236", "clipboard.copy": "\u590d\u5236", "search.result.more.one": "\u5728\u8be5\u9875\u4e0a\u8fd8\u6709 1 \u4e2a\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.more.other": "\u5728\u8be5\u9875\u4e0a\u8fd8\u6709 # \u4e2a\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.none": "\u6ca1\u6709\u627e\u5230\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.one": "\u627e\u5230 1 \u4e2a\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.other": "# \u4e2a\u7b26\u5408\u6761\u4ef6\u7684\u7ed3\u679c", "search.result.placeholder": "\u952e\u5165\u4ee5\u5f00\u59cb\u641c\u7d22", "search.result.term.missing": "\u7f3a\u5c11", "select.version": "\u9009\u62e9\u5f53\u524d\u7248\u672c"}, "version": null}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+        <script src="../javascripts/mathjax.js"></script>
+      
+        <script src="https://unpkg.com/mathjax@3/es5/tex-mml-chtml.js"></script>
+      
+    
+  </body>
+</html>
